@@ -5,10 +5,12 @@ package socketservice
 import (
 	"context"
 	"encoding/binary"
+	"github.com/superbiche/caviar/internal/wire"
 	"github.com/superbiche/caviar/redact"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -46,17 +48,17 @@ func TestQueueCapAndWaitAreBounded(t *testing.T) {
 		t.Fatal("queue reservation leaked")
 	}
 }
-func TestStoppedWorkerCannotReportHealthy(t *testing.T) {
+func TestSupervisorAdmissionSurvivesStoppedWorker(t *testing.T) {
 	w := &worker{reaped: make(chan struct{})}
 	slot := new(workerSlot)
 	slot.value.Store(w)
 	s := &server{slots: []*workerSlot{slot}}
-	if !s.healthy() {
+	if !s.accepting() {
 		t.Fatal("live test worker not healthy")
 	}
 	w.stopped.Store(true)
-	if s.healthy() {
-		t.Fatal("known stopped worker reported healthy")
+	if !s.accepting() {
+		t.Fatal("stopped child closed supervisor admission")
 	}
 }
 
@@ -100,5 +102,13 @@ func TestInputBudgetRefusesBeforeReadingBody(t *testing.T) {
 	_, reserved, e := s.read(conn, requestMaximum)
 	if e == nil || e.Error() != "busy" || reserved != 0 || s.bytes.Load() != inputBudget || time.Since(start) > 200*time.Millisecond {
 		t.Fatal("input budget failed to refuse without reading body")
+	}
+}
+
+func TestLocalRequestOverflowDoesNotStopOrAdvanceWorker(t *testing.T) {
+	w := &worker{generation: "0123456789abcdef0123456789abcdef"}
+	_, err := w.filter(context.Background(), "text", strings.Repeat("x", wire.WorkerRequestMaximum))
+	if err == nil || err.Error() != "request_too_large" || w.stopped.Load() || w.sequence != 0 {
+		t.Fatal("local overflow poisoned worker")
 	}
 }

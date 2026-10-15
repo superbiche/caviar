@@ -5,8 +5,9 @@ runtime share one immutable candidate; no prerelease wheel or independently
 changing daemon identity. Liaison may develop read-only against named unreleased API/harness files and
 a scratch-built verified worker, each bound by recorded SHA256 hashes, then
 reruns acceptance on the published wheel.
-M3 registry/runner/forwarder is separately versioned and is not implied by
-this service API.
+0.4.2 is M1/M2: serve, both profiles, policy, incident clients and the spool.
+0.4.3 is the separately qualified registry/runner/forwarder and pass-2 helper;
+none is implied as implemented or deployed by this service API.
 
 The same candidate includes full-1 and fast-1. Select fast explicitly with
 `Client.from_socket(path, rule_profile="fast-1")` in Python,
@@ -24,7 +25,7 @@ and release remain pending; these are source APIs, not a published promise.
 ## Deployment owner boundary
 
 Machine-setup installs the verified binary outside any consumer uv environment:
-`%h/.local/lib/caviar/releases/0.4.2/caviar-redact-worker`, with its reviewed
+`%h/.local/lib/caviar/releases/0.4.2/<worker-sha256>/caviar-redact-worker`, with its reviewed
 manifest. The user service ExecStart runs that absolute versioned path with
 `serve --workers=2 --domain=egress --key-epoch=<non-secret-revision>`.
 Machine-setup owns the actual unit install and credential enrolment. No command
@@ -35,7 +36,12 @@ SocketMode=0600, FileDescriptorName=caviar-egress. The service accepts exactly
 that one inherited named Unix listener; there is no fallback bind. It checks
 SO_PEERCRED before parsing frames. The service is Type=notify, KillMode=mixed,
 TimeoutStopSec=6s. It notifies READY only after verified keyed worker init and
-a synthetic self-test; cold ready within 2 s is a hard acceptance gate, with
+a synthetic self-test. The verified accepting supervisor remains ready while
+background slot recovery replaces dead children; a live child is not an init or
+health precondition. Recovery is serialized, reaps before replacing, and backs
+off from 25 ms to 1 s for failed starts or repeated short-lived children.
+Calls without a live slot can refuse unavailable before submission; no submitted
+filter is replayed. Cold ready within 2 s is a hard acceptance gate, with
 loaded-host burst evidence required. It also starts without NOTIFY_SOCKET in
 the consumer harness.
 

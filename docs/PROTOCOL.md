@@ -127,9 +127,17 @@ unavailable; never infer key_missing from EOF. busy/unavailable pre-admission
 are refusals; post-submission disconnect is worker_failure, timeout deadline.
 Consumer continuation applies to all codes; none authorizes replay.
 
-Private supervised pipes use protocol 2, keyed only, otherwise identical to
+Private supervised pipes use protocol 2, keyed only, with a private request
+allowance of 4 MiB + 1 KiB. The public socket and direct protocol-1 request caps
+remain 2 MiB. This headroom covers canonical envelope re-encoding, including
+U+2028/U+2029 expansion. Every native frame encoder disables HTML escaping.
+Local private-frame overflow is request_too_large before writing or advancing a
+sequence, without stopping a healthy worker; an oversized socket reply is
+response_too_large. The rest of protocol 2 is identical to
 profile 1; ready.protocol is 2 and successful results add findings and
-findings_omitted. Protocol 1 remains byte compatible for existing direct clients.
+findings_omitted. Protocol 1 retains its message schema and caps for existing direct clients.
+Native JSON frames preserve HTML characters without escape inflation; logical
+string values are unchanged.
 A deadline refusal gets at most 50 ms to describe an expired execution budget;
 it cannot extend processing or the client's encompassing cutoff. Successful
 results are never written after that execution deadline.

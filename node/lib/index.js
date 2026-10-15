@@ -633,11 +633,11 @@ export class SocketPool {
 
 
 const metadataToken = (v         ) => typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(v);
-const incidentKinds = new Set(['secret_observed', 'redaction_failed', 'boundary_unrewritable', 'incident_delivery_failed', 'sweep_signal']);
+const incidentKinds = new Set(['secret_observed', 'redaction_failed', 'boundary_unrewritable', 'incident_delivery_failed', 'metadata_incomplete', 'sweep_signal']);
 const incidentCodes = new Set([...SOCKET_CODES, 'closed', 'invalid_timeout', 'invalid_deadline', 'invalid_socket_path',
   'forked_client', 'invalid_size', 'invalid_acquire_timeout']);
 const incidentSignals = new Set(['sweep_none', 'owner_missing', 'subject_missing', 'targeted_unavailable', 'job_failed',
-  'distribution_unavailable', 'registry_invalid', 'retry_exhausted', 'delivery_failed']);
+  'distribution_unavailable', 'registry_invalid', 'retry_exhausted', 'delivery_failed', 'findings_omitted']);
 const contextNames = new Set(['tool', 'hook', 'session', 'job', 'target', 'registry_digest']);
 export class IncidentWriter {
           opts                 ;
@@ -705,7 +705,7 @@ export class IncidentWriter {
     const failed = () => {
       if (this.worker !== worker) return;
       this.failed += this.pending.size; this.pending.clear(); this.bytes = 0;
-      this.blockedUntil = performance.now() + 60000; this.worker = null;
+      this.worker = null;
       this.finishClose?.(); this.finishClose = null;
     };
     worker.on('error', failed);
@@ -716,7 +716,7 @@ export class IncidentWriter {
       const size = this.pending.get(message.id);
       if (size === undefined || !['written', 'failed'].includes(message.kind)) { failed(); void worker.terminate(); return; }
       this.pending.delete(message.id); this.bytes -= size;
-      if (message.kind === 'written') this.written++; else { this.failed++; this.blockedUntil = performance.now() + 60000; }
+      if (message.kind === 'written') this.written++; else { this.failed++; if (message.persistent === true) this.blockedUntil = performance.now() + 60000; }
     });
     worker.unref();
   }
@@ -760,6 +760,6 @@ export async function filterOrOriginal(client                           , input 
   for (const finding of metadata.findings) emit({kind: 'secret_observed', priority: opts.exposure === 'storage_seen' ? 1 : 2,
     rule: finding.rule, fingerprint: finding.fingerprint, count: finding.count, identity: metadata.identity,
     ruleProfile: metadata.rule_profile, keyEpoch: metadata.key_scope.epoch, observedDomain: metadata.key_scope.domain});
-  if (metadata.findings_omitted) emit({kind: 'incident_delivery_failed', priority: 1, signal: 'delivery_failed', findingsOmitted: metadata.findings_omitted});
+  if (metadata.findings_omitted) emit({kind: 'metadata_incomplete', priority: 1, signal: 'findings_omitted', findingsOmitted: metadata.findings_omitted});
   return Object.freeze({content, status: hits.length ? 'redacted' : 'unchanged', hits, error: null, incidents: deliveries});
 }

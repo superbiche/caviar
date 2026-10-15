@@ -56,7 +56,7 @@ export declare class SocketPool {
 export type Delivery = Readonly<{eventId: string | null; status: 'queued' | 'failed'}>;
 export type IncidentOptions = {consumer: string; instance: string; trustDomain: string; directory?: string};
 export type Incident = {
-  kind: 'secret_observed' | 'redaction_failed' | 'boundary_unrewritable' | 'incident_delivery_failed' | 'sweep_signal';
+  kind: 'secret_observed' | 'redaction_failed' | 'boundary_unrewritable' | 'incident_delivery_failed' | 'metadata_incomplete' | 'sweep_signal';
   failureClass?: 1 | 2 | 3 | null; priority: 1 | 2; storeSource?: string | null; subject?: string | null;
   code?: string | null; rule?: string | null; fingerprint?: string | null; count?: number; identity?: Identity | null;
   ruleProfile?: {name: string; digest: string} | null; keyEpoch?: string | null;

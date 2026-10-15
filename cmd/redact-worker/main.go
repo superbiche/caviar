@@ -99,8 +99,12 @@ func serve(r io.Reader, w io.Writer) error {
 	if err = writeFrame(w, ready); err != nil {
 		return err
 	}
+	maximum := uint64(requestCap)
+	if observations {
+		maximum = wire.WorkerRequestMaximum
+	}
 	for seq := uint64(1); ; seq++ {
-		m, err := readFrame(r)
+		m, err := wire.ReadFrame(r, maximum)
 		if err != nil {
 			return err
 		}

@@ -14,7 +14,10 @@ occurred_at (currently null), observed_at and findings_omitted. Context permits
 only tool/hook/session/job/target/registry_digest, opaque bounded tokens.
 
 Kinds are secret_observed, redaction_failed, boundary_unrewritable,
-incident_delivery_failed and sweep_signal. Failure class 1 is unavailability,
+incident_delivery_failed, metadata_incomplete and sweep_signal.
+A positive findings_omitted emits metadata_incomplete with signal
+findings_omitted and that count; it is not delivery_failed, and carries no
+secret or invented fingerprint. Failure class 1 is unavailability,
 class 2 outside the supported contract, class 3 a boundary that cannot rewrite.
 A pass-1 observed redaction is priority 2/local_only; storage_seen raises it to
 priority 1. An unavailable record is priority 1 possible exposure, not proof
@@ -32,13 +35,18 @@ and the permanent zero-byte `.append.lock`; never remove or replace that lock
 while producers or a forwarder can run.
 
 A producer holds `flock(LOCK_EX|LOCK_NB)` on `.append.lock` around byte-quota
-check, rotation and one `write()` of one newline-terminated record. Retry sleeps
-are bounded by 50 ms, not an indefinite blocking flock. Shared host budget is
+check, rotation and one `write()` of one newline-terminated record. Each admission attempt
+is bounded by 50 ms, not an indefinite blocking flock. Known contention or a
+pre-write admission expiry retains the same bounded queued record and retries
+asynchronously; it does not count as failed or enter a writer-wide backoff. Shared host budget is
 256 MiB of logical event bytes, not a count of processes/writers. A record is
 at most 8 KiB. The active segment rotates before an append would exceed 8 MiB:
 atomic `renameat2(RENAME_NOREPLACE)` to a random `segment-<32hex>.jsonl`, then
 create a fresh active file. A sealed segment is immutable; close does not rotate
-a short segment. The lock is kernel-released on process death.
+a short segment. The lock is kernel-released on process death. Ordinary fdatasync and directory
+fsync run after releasing it; a held file descriptor survives another producer
+renaming that inode. Rare rotation synchronizes the old tail before sealing it.
+Quota, rotation and the single record write remain serialized.
 
 Quota enumeration is bounded at 4,098 entries including lock/tail; unknown,
 nonregular, linked, permissive, oversized or unexpected files refuse delivery,
@@ -50,8 +58,11 @@ evict unacknowledged records or reclaim space by age.
 
 Enqueue remains 64 events / 256 KiB per writer. Disk work is asynchronous;
 close drains at most 50 ms and enqueue returns queued, not durable/forwarded/
-accepted/acknowledged. Eventual append failure increments failed health, makes
-subsequent delivery fail during a 60 s backoff and emits only the fixed notice
+accepted/acknowledged. An isolated or ambiguous I/O failure increments failed for that record only.
+Persistent unsafe mode/layout, permissions, read-only filesystem or storage
+quota/space faults make subsequent delivery fail during a 60 s backoff.
+Contention never starts that backoff; sustained contention can fill the existing
+queue and cause an explicit enqueue refusal. Actual failures emit only the fixed notice
 `caviar: incident_delivery_failed`. No user content, exception or path appears.
 The original caller flow is never affected. The 50 ms lock admission bound does
 not bound kernel disk I/O latency; disk work never runs on the hook's main thread.
@@ -63,7 +74,11 @@ verified **same bundled binary** with the keyless `incident-append` subcommand,
 not a second executable or daemon. Its bounded framed stdin carries only the
 spool path and validated metadata record, no credential/env key. The helper
 revalidates the closed metadata schema, caps input at 16 KiB and record at 8 KiB,
-and has a 50 ms input/append deadline. Node has a 100 ms external reap cutoff;
+and has a separate 50 ms framed-input admission limit and 50 ms lock-attempt
+limit. It returns only written/retry/blocked/failed; retry guarantees no record
+byte was written. The append has no outer timeout that could race a write
+and falsely claim retry. Node has a 100 ms external reap cutoff; unknown killed-helper results are
+ambiguous single-record failures, never replayed or turned into 60 s backoff;
 its caller still waits no more than the existing 50 ms close drain. Child
 errors precede optional pipe access and absent PIDs are never signaled.
 

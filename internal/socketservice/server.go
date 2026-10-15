@@ -110,20 +110,62 @@ func (s *server) write(connection *net.UnixConn, reply map[string]any, deadline 
 	_ = connection.SetWriteDeadline(deadline)
 	return wire.WriteFrame(connection, reply, responseMaximum)
 }
-func (s *server) healthy() bool {
-	if s.draining.Load() {
-		return false
-	}
-	for _, slot := range s.slots {
-		if w := slot.value.Load(); w != nil && !w.stopped.Load() {
+
+// A verified supervisor remains ready while bounded recovery replaces children.
+func (s *server) accepting() bool { return !s.draining.Load() }
+
+func (s *server) recoverSlot(ctx context.Context, slot *workerSlot) {
+	backoff := 25 * time.Millisecond
+	for {
+		if w := slot.value.Load(); w != nil {
 			select {
 			case <-w.reaped:
-			default:
-				return true
+				slot.value.CompareAndSwap(w, nil)
+				if time.Since(w.started) < time.Second {
+					backoff *= 2
+					if backoff > time.Second {
+						backoff = time.Second
+					}
+				} else {
+					backoff = 25 * time.Millisecond
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		}
+		if ctx.Err() != nil || s.draining.Load() {
+			return
+		}
+		select {
+		case s.spawnGate <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		if ctx.Err() != nil || s.draining.Load() {
+			<-s.spawnGate
+			return
+		}
+		attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
+		w, err := startWorker(attempt, s.options.Executable, s.options.Key, s.options.Identity)
+		cancel()
+		if w != nil {
+			slot.value.Store(w)
+		}
+		<-s.spawnGate
+		if err != nil {
+			backoff *= 2
+			if backoff > time.Second {
+				backoff = time.Second
 			}
 		}
 	}
-	return false
 }
 func (s *server) filter(ctx context.Context, mode string, value any, profiles ...string) (map[string]any, error) {
 	if s.draining.Load() {
@@ -154,56 +196,22 @@ func (s *server) filter(ctx context.Context, mode string, value any, profiles ..
 	execution, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	w := slot.value.Load()
-	if w != nil {
-		if w.stopped.Load() {
-			select {
-			case <-w.reaped:
-				slot.value.Store(nil)
-				w = nil
-			case <-execution.Done():
-				return nil, errors.New("unavailable")
-			}
-		} else {
-			select {
-			case <-w.reaped:
-				slot.value.Store(nil)
-				w = nil
-			default:
-			}
-		}
+	if w == nil || w.stopped.Load() {
+		return nil, errors.New("unavailable")
 	}
-	if w == nil {
-		select {
-		case s.spawnGate <- struct{}{}:
-		case <-execution.Done():
-			return nil, errors.New("deadline")
-		}
-		var startErr error
-		func() {
-			defer func() { <-s.spawnGate }()
-			if s.draining.Load() {
-				return
-			}
-			w, startErr = startWorker(execution, s.options.Executable, s.options.Key, s.options.Identity)
-			if w != nil {
-				slot.value.Store(w)
-			}
-		}()
-		if startErr != nil {
-			return nil, startErr
-		}
-		if w == nil {
-			return nil, errors.New("unavailable")
-		}
+	select {
+	case <-w.reaped:
+		return nil, errors.New("unavailable")
+	default:
 	}
 	result, err := w.filter(execution, mode, value, profiles...)
-	if err != nil {
+	if err != nil && err.Error() != "request_too_large" && err.Error() != "response_too_large" {
 		w.stop()
 		// A replacement is forbidden until this process actually reaped.
 		// Retain the pointer on slow reap; a later call waits/refuses, never overspawns.
 		select {
 		case <-w.reaped:
-			slot.value.Store(nil)
+			slot.value.CompareAndSwap(w, nil)
 		case <-execution.Done():
 		}
 	}
@@ -245,7 +253,7 @@ func (s *server) peer(connection *net.UnixConn) {
 		refusal("rules_mismatch")
 		return
 	}
-	if !s.healthy() {
+	if !s.accepting() {
 		refusal("unavailable")
 		return
 	}
@@ -292,7 +300,7 @@ func (s *server) peer(connection *net.UnixConn) {
 				if !exact(request, "kind", "connection", "generation", "id", "budget_ms") {
 					return false
 				}
-				if !s.healthy() {
+				if !s.accepting() {
 					return errorReply("unavailable")
 				}
 				base["kind"] = "health"
@@ -337,7 +345,11 @@ func (s *server) peer(connection *net.UnixConn) {
 			for _, key := range []string{"result", "hits", "findings", "findings_omitted"} {
 				base[key] = result[key]
 			}
-			return s.write(connection, base, deadline) == nil
+			if err := s.write(connection, base, deadline); errors.Is(err, wire.ErrTooLarge) {
+				return errorReply("response_too_large")
+			} else {
+				return err == nil
+			}
 		}()
 		if !keep {
 			return
@@ -365,11 +377,14 @@ func Run(ctx context.Context, listener *net.UnixListener, options Options) error
 	}
 	cold, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	recovery, cancelRecovery := context.WithCancel(ctx)
+	var recoveryWG sync.WaitGroup
 	var stopped sync.Once
 	var reapFailed atomic.Bool
 	stopWorkers := func() {
 		stopped.Do(func() {
 			s.draining.Store(true)
+			cancelRecovery()
 			// Serialize with in-progress starts; no new spawn can commit after this seal.
 			s.spawnGate <- struct{}{}
 			defer func() { <-s.spawnGate }()
@@ -419,6 +434,11 @@ func Run(ctx context.Context, listener *net.UnixListener, options Options) error
 	if cold.Err() != nil {
 		return errors.New("unavailable")
 	}
+	for _, slot := range s.slots {
+		recoveryWG.Add(1)
+		go func(slot *workerSlot) { defer recoveryWG.Done(); s.recoverSlot(recovery, slot) }(slot)
+	}
+	defer func() { cancelRecovery(); recoveryWG.Wait() }()
 	if err := Ready(); err != nil {
 		return err
 	}

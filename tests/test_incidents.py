@@ -119,3 +119,47 @@ class IncidentTests(unittest.TestCase):
             self.assertEqual(len(records),300)
             self.assertEqual(len({json.loads(line)["id"] for line in records}),300)
             self.assertEqual({file.name for file in sink.iterdir()},{".append.lock","events.open.jsonl"})
+
+    def test_contention_retains_accepted_records_without_backoff(self):
+        import fcntl
+        from caviar_redact import spool
+        with tempfile.TemporaryDirectory() as root:
+            sink=Path(root)/'sink';sink.mkdir(mode=0o700)
+            fd=os.open(sink/spool.LOCK,os.O_RDWR|os.O_CREAT,0o600)
+            fcntl.flock(fd,fcntl.LOCK_EX)
+            writer=self.writer(sink)
+            try:
+                for _ in range(2):self.assertEqual(self.emit(writer).status,'queued')
+                time.sleep(.13) # more than two admission windows
+                self.assertEqual(writer.health,{'written':0,'failed':0})
+                self.assertEqual(writer._blocked_until,0)
+                fcntl.flock(fd,fcntl.LOCK_UN)
+                cutoff=time.monotonic()+3
+                while writer.health['written']<2 and time.monotonic()<cutoff:time.sleep(.005)
+                self.assertEqual(writer.health,{'written':2,'failed':0})
+                self.assertEqual(self.emit(writer).status,'queued')
+                cutoff=time.monotonic()+3
+                while writer.health['written']<3 and time.monotonic()<cutoff:time.sleep(.005)
+                self.assertEqual(writer.health,{'written':3,'failed':0})
+            finally:
+                fcntl.flock(fd,fcntl.LOCK_UN);os.close(fd);writer.close()
+            rows=[json.loads(line) for line in (sink/spool.ACTIVE).read_bytes().splitlines()]
+            self.assertEqual(len({r['id'] for r in rows}),3)
+
+    def test_isolated_io_failure_does_not_poison_later_queue(self):
+        import errno
+        from caviar_redact import spool
+        with tempfile.TemporaryDirectory() as root:
+            writer=self.writer(Path(root)/'sink');append=spool.append;calls=[]
+            def one_failure(*args,**kwargs):
+                calls.append(1)
+                if len(calls)==1:raise OSError(errno.EIO,'synthetic io failure')
+                return append(*args,**kwargs)
+            try:
+                with mock.patch.object(spool,'append',side_effect=one_failure):
+                    for _ in range(2):self.assertEqual(self.emit(writer).status,'queued')
+                    cutoff=time.monotonic()+3
+                    while sum(writer.health.values())<2 and time.monotonic()<cutoff:time.sleep(.005)
+                self.assertEqual(writer.health,{'written':1,'failed':1})
+                self.assertEqual(writer._blocked_until,0)
+            finally:writer.close()

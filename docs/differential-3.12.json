@@ -12,14 +12,14 @@
     "pool.py": "ec7d1f680cfbc867d184fa77eb9c6f9ce022952fbbe9809c5cdde57752e9eb58",
     "socket_client.py": "4a048c8d10678868fa154ec7bdf7232d5e43d0b414c0a43c5cb19e38c6842085",
     "socket_pool.py": "279eb2c75f58204801a36ed91608defb0053904015faf7364b1d795738bd38fc",
-    "incidents.py": "08df8263f35af8cd1b000bd951e2f32ef5bbce02b5c625892b08d3e3dea5342a",
-    "spool.py": "99e087b780be84158eed5108bc056b5185a79c304af590bb0772be90a1207713",
-    "policy.py": "09d1b0a2fb44fd5b8453d2cd51b8a4f7981474b649a6e3100f2f66aaa4bac053",
+    "incidents.py": "e62b704deab61a76a71ca5b21dbea484016f13cf73020bda59706ac3325770d9",
+    "spool.py": "1b1bae2b51594f682eca1e977ab5ff97266e1ab524e3b5bcd6a4a70d7725f25e",
+    "policy.py": "bc587fd2b0aa72defb7ef01c3d626aab307432c13c7bc4cb87f6e69f3d791cea",
     "testing.py": "a54ce144659ddfb9d8934917df3b053101b9494106ddacc08a2396c08d1a324a",
-    "_bin/caviar-redact-worker": "88417ab4909ad319cea552556054c2ab3466fc5b1ccf86403c09ef3c39db52c5",
-    "_bin/manifest.json": "a243a5f9e646b02aefaf0810f7a07180ef0f398589de5638e229aa95d9d7f369"
+    "_bin/caviar-redact-worker": "100bb2afea08c9350acf2a2fc862bd22084eda471137fbb608276763ed023232",
+    "_bin/manifest.json": "a47b14663ce8bb44c45d9d8d7d682136eb5ee2964107d25f5434871234cf538d"
   },
-  "wheel_sha256": "508b65e5369ef928b0284db91ae94ea2397abdaed3f5dd1f0c1593a71a4cc9ec",
+  "wheel_sha256": "acabf8f028e3b87f002cbaf30cdbecfd868a709c6bb9a07d49230c1c1c38243d",
   "reference_sha256": "912dde200e9348bf6f548e99760e8c2a9f245ae0b17baa180663f50a0c82f507",
   "oracle": {
     "kind": "differential",
@@ -34,21 +34,21 @@
   },
   "python": "3.12.15",
   "platform": "Linux-7.2.10-200.fc44.x86_64-x86_64-with-glibc2.43",
-  "binding_path": "tmp/delivery-work/installed/serve042-a21/caviar_redact",
+  "binding_path": "tmp/delivery-work/installed/serve042-r2/caviar_redact",
   "samples_per_row": 30,
   "warmups": 1,
   "cases": 10000,
   "mismatches": [],
   "p4_rows": [],
   "load_before": [
-    2.6240234375,
-    2.87060546875,
-    2.81689453125
+    10.82470703125,
+    8.2822265625,
+    7.29248046875
   ],
   "load_after": [
-    2.57373046875,
-    2.85595703125,
-    2.8125
+    11.07958984375,
+    8.42138671875,
+    7.3486328125
   ],
   "worst_ratio": null,
   "p4_over_budget": [],

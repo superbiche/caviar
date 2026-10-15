@@ -17,7 +17,7 @@ import uuid
 _TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,128}\Z")
 _FINGERPRINT = re.compile(r"hmac-sha256:v1:[0-9a-f]{64}\Z")
 _SIGNALS = frozenset(("sweep_none", "owner_missing", "subject_missing", "targeted_unavailable",
-                      "job_failed", "distribution_unavailable", "registry_invalid", "retry_exhausted", "delivery_failed"))
+                      "job_failed", "distribution_unavailable", "registry_invalid", "retry_exhausted", "delivery_failed", "findings_omitted"))
 _CONTEXT = frozenset(("tool", "hook", "session", "job", "target", "registry_digest"))
 
 
@@ -62,7 +62,7 @@ class IncidentWriter:
             return Delivery(None, "failed")
         try:
             if (type(kind) is not str or kind not in ("secret_observed", "redaction_failed", "boundary_unrewritable",
-                             "incident_delivery_failed", "sweep_signal")
+                             "incident_delivery_failed", "metadata_incomplete", "sweep_signal")
                     or (failure_class is not None and (type(failure_class) is not int or failure_class not in (1, 2, 3)))
                     or type(priority) is not int or priority not in (1, 2)
                     or type(pass_number) is not int or pass_number not in (1, 2)
@@ -153,20 +153,28 @@ class IncidentWriter:
                 except queue.Empty:
                     continue
                 try:
-                    if time.monotonic() < self._blocked_until:
-                        raise OSError("spool retry deferred")
-                    if directory is None:
-                        directory = self._directory_fd()
-                    spool.append(directory, data)
-                    self._written += 1
-                except (OSError, AttributeError):
-                    self._failed += 1
-                    if time.monotonic() >= self._blocked_until:
+                    while True:
                         try:
-                            os.write(2, b"caviar: incident_delivery_failed\n")
-                        except OSError:
-                            pass
-                    self._blocked_until = time.monotonic() + 60
+                            if time.monotonic() < self._blocked_until:
+                                raise spool.Persistent("spool retry deferred")
+                            if directory is None:
+                                directory = self._directory_fd()
+                            spool.append(directory, data)
+                            self._written += 1
+                            break
+                        except spool.Retryable:
+                            # Still the same bounded in-flight queue item; no bytes written.
+                            time.sleep(.005)
+                        except (OSError, AttributeError) as error:
+                            self._failed += 1
+                            if time.monotonic() >= self._blocked_until:
+                                try:
+                                    os.write(2, b"caviar: incident_delivery_failed\n")
+                                except OSError:
+                                    pass
+                            if spool.is_persistent(error):
+                                self._blocked_until = max(self._blocked_until, time.monotonic()+60)
+                            break
                 finally:
                     with self._mutex:
                         self._bytes -= len(data)

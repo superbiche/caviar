@@ -46,3 +46,15 @@ class PolicyTests(unittest.TestCase):
         self.assertNotIn("synthetic original", str(writer.emit.call_args))
         self.assertEqual(writer.emit.call_args.kwargs["priority"], 2)
         self.assertEqual(writer.emit.call_args.kwargs["observed_domain"], "test")
+
+    def test_omitted_findings_are_incomplete_metadata_not_delivery_failure(self):
+        client,writer=mock.Mock(),mock.Mock()
+        client._call.return_value=('masked',[],{'identity':{},'rule_profile':{},'key_scope':{'domain':'test','epoch':'one'},'findings':[],'findings_omitted':3})
+        writer.emit.return_value=Delivery('id','queued')
+        outcome=filter_or_original(client,'synthetic original',writer=writer)
+        self.assertEqual(len(outcome.incidents),1)
+        metadata=writer.emit.call_args.kwargs
+        self.assertEqual(metadata['kind'],'metadata_incomplete')
+        self.assertEqual(metadata['signal'],'findings_omitted')
+        self.assertEqual(metadata['findings_omitted'],3)
+        self.assertNotIn('fingerprint',metadata)

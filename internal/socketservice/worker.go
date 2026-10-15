@@ -3,6 +3,7 @@
 package socketservice
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -27,6 +28,7 @@ type worker struct {
 	output     io.ReadCloser
 	generation string
 	sequence   uint64
+	started    time.Time
 	once       sync.Once
 	stopped    atomic.Bool
 	reaped     chan struct{}
@@ -50,6 +52,16 @@ func (w *worker) stop() {
 	})
 }
 func (w *worker) exchange(ctx context.Context, request map[string]any) (map[string]any, error) {
+	frame, err := wire.Frame(request, wire.WorkerRequestMaximum)
+	if err != nil {
+		if errors.Is(err, wire.ErrTooLarge) {
+			return nil, errors.New("request_too_large")
+		}
+		return nil, errors.New("worker_failure")
+	}
+	return w.exchangeFrame(ctx, frame)
+}
+func (w *worker) exchangeFrame(ctx context.Context, frame []byte) (map[string]any, error) {
 	if ctx.Err() != nil {
 		w.stop()
 		return nil, errors.New("deadline")
@@ -64,7 +76,7 @@ func (w *worker) exchange(ctx context.Context, request map[string]any) (map[stri
 	}
 	done := make(chan result, 1)
 	go func() {
-		if err := wire.WriteFrame(w.input, request, 2<<20); err != nil {
+		if _, err := io.Copy(w.input, bytes.NewReader(frame)); err != nil {
 			done <- result{nil, err}
 			return
 		}
@@ -115,6 +127,7 @@ func startWorker(ctx context.Context, path string, key []byte, identity map[stri
 		_ = output.Close()
 		return nil, errors.New("artifact")
 	}
+	w.started = time.Now()
 	go func() { _ = cmd.Wait(); close(w.reaped) }()
 	request := map[string]any{"kind": "init", "generation": w.generation, "protocol": 2, "plain": false, "key": base64.StdEncoding.EncodeToString(key)}
 	ready, err := w.exchange(ctx, request)
@@ -136,15 +149,20 @@ func startWorker(ctx context.Context, path string, key []byte, identity map[stri
 	return w, nil
 }
 func (w *worker) filter(ctx context.Context, mode string, value any, profiles ...string) (map[string]any, error) {
-	w.sequence++
-	id := strconv.FormatUint(w.sequence, 10)
+	next := w.sequence + 1
+	id := strconv.FormatUint(next, 10)
 	request := map[string]any{"kind": "redact", "generation": w.generation, "id": id, "mode": mode, mode: value}
 	name := "full-1"
 	if len(profiles) > 0 {
 		name = profiles[0]
 	}
 	request["rule_profile"] = name
-	result, err := w.exchange(ctx, request)
+	frame, err := wire.Frame(request, wire.WorkerRequestMaximum)
+	if err != nil {
+		return nil, errors.New("request_too_large")
+	}
+	w.sequence = next
+	result, err := w.exchangeFrame(ctx, frame)
 	if err != nil {
 		return nil, err
 	}

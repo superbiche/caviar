@@ -338,11 +338,14 @@ func (c *Client) request(ctx context.Context, mode string, value any) (result Re
 		delete(request, "health")
 		request["kind"] = "health"
 	}
-	encoded, e := json.Marshal(request)
+	encoded, e := wire.Frame(request, requestCap)
+	if errors.Is(e, wire.ErrTooLarge) {
+		return result, failure("request_too_large")
+	}
 	if e != nil {
 		return result, failure("unsupported_value")
 	}
-	if len(encoded) > requestCap {
+	if len(encoded)-8 > requestCap {
 		return result, failure("request_too_large")
 	}
 	reply, e := c.exchange(conn, request, replyCap)

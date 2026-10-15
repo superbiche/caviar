@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -29,12 +30,20 @@ const Lock = ".append.lock"
 const maxFiles = 4098 // bounded enumeration, including lock and active tail
 
 var ErrDelivery = errors.New("incident_delivery_failed")
+var ErrRetry = fmt.Errorf("%w: retry", ErrDelivery)
+var ErrPersistent = fmt.Errorf("%w: persistent", ErrDelivery)
+
+// IsPersistent excludes ambiguous I/O and pre-write contention.
+func IsPersistent(err error) bool {
+	return errors.Is(err, ErrPersistent) || errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EROFS) || errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) || errors.Is(err, unix.ELOOP)
+}
+
 var sealedName = regexp.MustCompile(`^segment-[0-9a-f]{32}\.jsonl$`)
 
 // directory walks held directory descriptors, never follows an ancestor symlink.
 func directory(path string) (*os.File, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || len(path) > 4096 || path == "/" {
-		return nil, ErrDelivery
+		return nil, ErrPersistent
 	}
 	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -59,7 +68,7 @@ func directory(path string) (*os.File, error) {
 	var stat unix.Stat_t
 	if err = unix.Fstat(fd, &stat); err != nil || stat.Uid != uint32(os.Geteuid()) || stat.Mode&07777 != 0700 {
 		_ = unix.Close(fd)
-		return nil, ErrDelivery
+		return nil, ErrPersistent
 	}
 	return os.NewFile(uintptr(fd), path), nil
 }
@@ -71,14 +80,14 @@ func openFile(dir int, name string, flags int) (*os.File, error) {
 	var stat unix.Stat_t
 	if err = unix.Fstat(fd, &stat); err != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&07777 != 0600 || stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 {
 		_ = unix.Close(fd)
-		return nil, ErrDelivery
+		return nil, ErrPersistent
 	}
 	return os.NewFile(uintptr(fd), name), nil
 }
 func lock(ctx context.Context, fd int) error {
 	for {
 		if ctx.Err() != nil {
-			return ErrDelivery
+			return ErrRetry
 		}
 		err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
 		if err == nil {
@@ -91,7 +100,7 @@ func lock(ctx context.Context, fd int) error {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return ErrDelivery
+			return ErrRetry
 		case <-timer.C:
 		}
 	}
@@ -105,13 +114,13 @@ func totalBytes(dir *os.File) (int64, error) {
 		return 0, err
 	}
 	if len(entries) > maxFiles {
-		return 0, ErrDelivery
+		return 0, ErrPersistent
 	}
 	var total int64
 	for _, entry := range entries {
 		name := entry.Name()
 		if name != Lock && name != Active && !sealedName.MatchString(name) {
-			return 0, ErrDelivery
+			return 0, ErrPersistent
 		}
 		file, e := openFile(int(dir.Fd()), name, unix.O_RDONLY|unix.O_NONBLOCK)
 		if e != nil {
@@ -120,15 +129,15 @@ func totalBytes(dir *os.File) (int64, error) {
 		info, e := file.Stat()
 		_ = file.Close()
 		if e != nil || (name == Lock && info.Size() != 0) {
-			return 0, ErrDelivery
+			return 0, ErrPersistent
 		}
 		if name != Lock {
 			if info.Size() > SegmentCap {
-				return 0, ErrDelivery
+				return 0, ErrPersistent
 			}
 			total += info.Size()
 			if total > Budget {
-				return 0, ErrDelivery
+				return 0, ErrPersistent
 			}
 		}
 	}
@@ -151,7 +160,7 @@ func rotate(dir int) error {
 // writer (or bounded helper); this never promises an fsync latency bound.
 func Append(ctx context.Context, path string, record []byte) error {
 	if len(record) == 0 || len(record) > RecordCap || record[len(record)-1] != '\n' || bytes.Count(record, []byte{'\n'}) != 1 {
-		return ErrDelivery
+		return ErrPersistent
 	}
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()
@@ -168,10 +177,18 @@ func Append(ctx context.Context, path string, record []byte) error {
 	if err = lock(ctx, int(mutex.Fd())); err != nil {
 		return err
 	}
-	defer unix.Flock(int(mutex.Fd()), unix.LOCK_UN)
+	locked := true
+	defer func() {
+		if locked {
+			_ = unix.Flock(int(mutex.Fd()), unix.LOCK_UN)
+		}
+	}()
 	total, err := totalBytes(dir)
-	if err != nil || total+int64(len(record)) > Budget {
-		return ErrDelivery
+	if err != nil {
+		return err
+	}
+	if total+int64(len(record)) > Budget {
+		return ErrPersistent
 	}
 	file, err := openFile(int(dir.Fd()), Active, unix.O_RDWR|unix.O_APPEND|unix.O_CREAT|unix.O_NONBLOCK)
 	if err != nil {
@@ -205,13 +222,17 @@ func Append(ctx context.Context, path string, record []byte) error {
 		}
 	}
 	if ctx.Err() != nil {
-		return ErrDelivery
+		return ErrRetry
 	}
 	n, err := unix.Write(int(file.Fd()), record)
 	if err != nil || n != len(record) {
 		return ErrDelivery
 	} // never retry a partial write
-	if err = file.Sync(); err != nil {
+	if err = unix.Flock(int(mutex.Fd()), unix.LOCK_UN); err != nil {
+		return err
+	}
+	locked = false
+	if err = unix.Fdatasync(int(file.Fd())); err != nil {
 		return err
 	}
 	return dir.Sync()

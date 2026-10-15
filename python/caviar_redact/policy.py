@@ -76,6 +76,6 @@ def filter_or_original(client, value, *, mode="text", writer=None, store_source=
                                key_epoch=metadata["key_scope"]["epoch"],
                                observed_domain=metadata["key_scope"]["domain"]))
     if metadata["findings_omitted"]:
-        deliveries.append(emit(kind="incident_delivery_failed", failure_class=None, priority=1,
-                               findings_omitted=metadata["findings_omitted"], signal="delivery_failed"))
+        deliveries.append(emit(kind="metadata_incomplete", failure_class=None, priority=1,
+                               findings_omitted=metadata["findings_omitted"], signal="findings_omitted"))
     return FilterOutcome(content, "redacted" if hits else "unchanged", hits, None, tuple(deliveries))

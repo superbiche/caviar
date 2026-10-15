@@ -1,6 +1,6 @@
 {
   "release": "0.4.2",
-  "wheel_sha256": "508b65e5369ef928b0284db91ae94ea2397abdaed3f5dd1f0c1593a71a4cc9ec",
+  "wheel_sha256": "acabf8f028e3b87f002cbaf30cdbecfd868a709c6bb9a07d49230c1c1c38243d",
   "current_oracles": {
     "corpus": {
       "kind": "corpus",
@@ -29,11 +29,11 @@
     "3.12": {
       "qualification": {
         "path": "docs/qualification-3.12.json",
-        "sha256": "2b1fef81e0de39fd06b5694e52823b5a0d75a17719a5a7ff02f4e2cb35c0cb9f"
+        "sha256": "fe79ac273d6d6a12cfc2ae52598d5fe2ff39687d82c341d3ded2c6e1542a8a97"
       },
       "differential": {
         "path": "docs/differential-3.12.json",
-        "sha256": "245d0e24d6953cb866456d6f8df31398adc5d4e6089b6eb857c544f25eebffaf"
+        "sha256": "70d647ac0946803a768c7ea0886ee6f41dd106791e06238ba0c98af6a5190d03"
       },
       "lifecycle": {
         "exit": 0,
@@ -46,8 +46,8 @@
           "tests",
           "-v"
         ],
-        "log": "tmp/serve-implementation/installed-python-a21/lifecycle-3.12.log",
-        "log_sha256": "46a2bbc1ddc3bbdfa85c231bb4459af6ae159fda1b0bcd91474b7e121abc3cf2"
+        "log_sha256": "da5fa5eae1395541a0d7b84cecd266a2d511dbaac306201dd2703f359802b4cc",
+        "log": "tmp/serve-implementation/installed-python-r2/lifecycle-3.12.log"
       },
       "ready_identity_mutant": {
         "exit": 1,
@@ -59,17 +59,17 @@
           "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
           "-v"
         ],
-        "log_sha256": "896b24aa38c9f143568e5dba28502a3ddda97e3968a075bcbce78cd2d03a2729"
+        "log_sha256": "d25c7aedf047f363f6392018ec3710dc84f22663c0c4381b1502409e4b25f0a6"
       }
     },
     "3.13": {
       "qualification": {
         "path": "docs/qualification-3.13.json",
-        "sha256": "20d8c43b7f7351fe8d6656cf1d82ef0a9b232098fb3f7040bd29c86dfb919750"
+        "sha256": "9ae164d8daeaedffc0e866147f7f3806ebff9be567730a40e8d66f4e694ff2d0"
       },
       "differential": {
         "path": "docs/differential-3.13.json",
-        "sha256": "1ca0c8f3327e903de47c893748bbdfc7cd0e1ee59c96520eb7452e1e2b236dcf"
+        "sha256": "f89e48773612a8f20a43dd9054137021575a5ba49b076f747fa3513cc0f9269f"
       },
       "lifecycle": {
         "exit": 0,
@@ -82,56 +82,56 @@
           "tests",
           "-v"
         ],
-        "log": "tmp/serve-implementation/installed-python-a21/lifecycle-3.13.log",
-        "log_sha256": "12e9d4ca7257269d4d778a296be8cd059c8bb60d4da126d002e1aa70b56d2376"
+        "log_sha256": "8c8a79fa4aff95cbe8aef4afe41f30fdaeeeb0d1478f8307b51e0ceaf8ccff04",
+        "log": "tmp/serve-implementation/installed-python-r2/lifecycle-3.13.log"
       },
       "ready_identity_mutant": {
         "exit": 1,
         "expected_failure": "CaviarError not raised",
         "command": [
           "/usr/bin/python3.13",
-          "-m",
-          "unittest",
-          "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
-          "-v"
-        ],
-        "log_sha256": "1a6cd6cef40d268c6dc56f56474d6ac4535cdd653b7f6eda511f66bdb874a493"
-      }
-    },
-    "3.14": {
-      "qualification": {
-        "path": "docs/qualification-3.14.json",
-        "sha256": "f681297c4829e5ada6b2c25573f76628ba4850203af6ba358dedc9412f3eaee3"
-      },
-      "differential": {
-        "path": "docs/differential-3.14.json",
-        "sha256": "ab2b4022897e80e866245264ddce4706a0f5952f2d7de2f01b4e004fd9869f5d"
-      },
-      "lifecycle": {
-        "exit": 0,
-        "command": [
-          "/usr/bin/python3.14",
-          "-m",
-          "unittest",
-          "discover",
-          "-s",
-          "tests",
-          "-v"
-        ],
-        "log": "tmp/serve-implementation/installed-python-a21/lifecycle-3.14.log",
-        "log_sha256": "06c5bd5bd7b2af0ac9bc09a4d82ca652ff1e95b37469290c6398a2ad89d9494c"
-      },
-      "ready_identity_mutant": {
-        "exit": 1,
-        "expected_failure": "CaviarError not raised",
-        "command": [
-          "/usr/bin/python3.14",
           "-m",
           "unittest",
           "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
           "-v"
         ],
         "log_sha256": "4004beb81c939ad50fd906911bc40d988556d2eaec0f5e9d55c273971d26d53e"
+      }
+    },
+    "3.14": {
+      "qualification": {
+        "path": "docs/qualification-3.14.json",
+        "sha256": "524e3074f72d973be53a9d92e4551d0b3aedecd3f7f3144cd1a3550c9544d39f"
+      },
+      "differential": {
+        "path": "docs/differential-3.14.json",
+        "sha256": "dd2b2efa2fd06ea14de10b071fcde14bec4b83a196c5169e5979a54170e49d05"
+      },
+      "lifecycle": {
+        "exit": 0,
+        "command": [
+          "/usr/bin/python3.14",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "tests",
+          "-v"
+        ],
+        "log_sha256": "eb091bf3c9401195d8a83b2dedfa19b07f4c12f2b26d9ba8ac4fe8149da0a6b6",
+        "log": "tmp/serve-implementation/round2/lifecycle-current-3.14.log"
+      },
+      "ready_identity_mutant": {
+        "exit": 1,
+        "expected_failure": "CaviarError not raised",
+        "command": [
+          "/usr/bin/python3.14",
+          "-m",
+          "unittest",
+          "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
+          "-v"
+        ],
+        "log_sha256": "8b6e5bdbc17d686e6d96b9306c339ad686c6803d586de0c89fda539fef5112dd"
       }
     }
   }

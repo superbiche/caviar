@@ -77,7 +77,7 @@ type Writer struct {
 }
 
 var incidentCodes = map[string]bool{"key_missing": true, "key_invalid": true, "unavailable": true, "artifact": true, "rules_mismatch": true, "busy": true, "deadline": true, "worker_failure": true, "core_failure": true, "protocol": true, "request_too_large": true, "response_too_large": true, "unsupported_value": true, "closed": true, "invalid_timeout": true, "invalid_deadline": true, "invalid_socket_path": true, "forked_client": true, "invalid_size": true, "invalid_acquire_timeout": true}
-var incidentSignals = map[string]bool{"sweep_none": true, "owner_missing": true, "subject_missing": true, "targeted_unavailable": true, "job_failed": true, "distribution_unavailable": true, "registry_invalid": true, "retry_exhausted": true, "delivery_failed": true}
+var incidentSignals = map[string]bool{"sweep_none": true, "owner_missing": true, "subject_missing": true, "targeted_unavailable": true, "job_failed": true, "distribution_unavailable": true, "registry_invalid": true, "retry_exhausted": true, "delivery_failed": true, "findings_omitted": true}
 var metadataPattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 
 func NewWriter(options WriterOptions) (*Writer, error) {
@@ -112,7 +112,7 @@ func uuid() string {
 }
 func stringPointer(v string) *string { return &v }
 func validIncident(m Incident, subject *string) bool {
-	kinds := map[string]bool{"secret_observed": true, "redaction_failed": true, "boundary_unrewritable": true, "incident_delivery_failed": true, "sweep_signal": true}
+	kinds := map[string]bool{"secret_observed": true, "redaction_failed": true, "boundary_unrewritable": true, "incident_delivery_failed": true, "metadata_incomplete": true, "sweep_signal": true}
 	if !kinds[m.Kind] || m.Priority < 1 || m.Priority > 2 || m.Pass < 1 || m.Pass > 2 || m.Count < 1 || m.FindingsOmitted < 0 {
 		return false
 	}
@@ -231,17 +231,26 @@ func (w *Writer) run() {
 	defer close(w.done)
 	for data := range w.queue {
 		var err error
-		if time.Now().UnixNano() < w.blocked.Load() {
-			err = failure("incident_delivery_failed")
-		} else {
-			err = spool.Append(context.Background(), w.options.Directory, data)
+		for {
+			if time.Now().UnixNano() < w.blocked.Load() {
+				err = spool.ErrPersistent
+			} else {
+				err = spool.Append(context.Background(), w.options.Directory, data)
+			}
+			if errors.Is(err, spool.ErrRetry) {
+				time.Sleep(5 * time.Millisecond)
+				continue
+			}
+			break
 		}
 		if err != nil {
 			w.failed.Add(1)
 			if time.Now().UnixNano() >= w.blocked.Load() {
 				_, _ = os.Stderr.WriteString("caviar: incident_delivery_failed\n")
 			}
-			w.blocked.Store(time.Now().Add(time.Minute).UnixNano())
+			if spool.IsPersistent(err) {
+				w.blocked.Store(time.Now().Add(time.Minute).UnixNano())
+			}
 		} else {
 			w.written.Add(1)
 		}
@@ -319,7 +328,7 @@ func (c *Client) FilterOrOriginal(ctx context.Context, value any, options Filter
 		emit(Incident{Kind: "secret_observed", Priority: priority, Rule: stringPointer(f.Rule), Fingerprint: stringPointer(f.Fingerprint), Count: f.Count, Identity: &result.Identity, RuleProfile: &result.RuleProfile, TrustDomain: result.KeyScope.Domain, KeyEpoch: &result.KeyScope.Epoch})
 	}
 	if result.FindingsOmitted > 0 {
-		emit(Incident{Kind: "incident_delivery_failed", Priority: 1, Signal: stringPointer("delivery_failed"), FindingsOmitted: result.FindingsOmitted})
+		emit(Incident{Kind: "metadata_incomplete", Priority: 1, Signal: stringPointer("findings_omitted"), FindingsOmitted: result.FindingsOmitted})
 	}
 	state := "unchanged"
 	if len(result.Hits) > 0 {

@@ -242,8 +242,20 @@ if(writer.health.written!==1 || receipt.status!=='queued') process.exitCode=1;
                         pass
                     os.close(handle)
             for _ in range(2):
-                self.assertEqual(client.string("ordinary after replacement"),("ordinary after replacement",[]))
-            current=children()
+                cutoff=time.monotonic()+3
+                while True:
+                    try:
+                        actual=client.string("ordinary after replacement")
+                        break
+                    except CaviarError as error:
+                        if error.code!="unavailable" or time.monotonic()>=cutoff:raise
+                        time.sleep(.01) # known pre-execution refusal, never replay a submitted call
+                self.assertEqual(actual,("ordinary after replacement",[]))
+            cutoff=time.monotonic()+3
+            while time.monotonic()<cutoff:
+                current=children()
+                if len(current)==2 and len(set(pids)-set(current))==1:break
+                time.sleep(.01) # replacement is supervisor-owned, not filter-triggered
             self.assertEqual(len(current),2)
             self.assertEqual(len(set(pids)-set(current)),1)
 
@@ -275,3 +287,75 @@ if(writer.health.written!==1 || receipt.status!=='queued') process.exitCode=1;
                 expected="hmac-sha256:v1:"+hmac.new(key,bytes_to_hash.encode(),hashlib.sha256).hexdigest()
                 self.assertEqual(writer.records[0]["fingerprint"],expected)
                 self.assertNotIn("value",writer.records[0])
+
+    def test_all_disconnected_workers_recover_without_filter_trigger(self):
+        import os,signal,socket,struct,uuid
+        from caviar_redact import expected_identity,expected_rule_profile,CaviarError
+        from caviar_redact.client import _encode,_decode
+        def receive(peer):
+            def exact(n):
+                b=bytearray()
+                while len(b)<n:
+                    part=peer.recv(n-len(b))
+                    if not part:raise RuntimeError('scratch EOF')
+                    b.extend(part)
+                return bytes(b)
+            n=struct.unpack('>Q',exact(8))[0]
+            if n>16384:raise RuntimeError('scratch control bound')
+            return _decode(exact(n))
+        for workers in (1,2):
+            with self.subTest(workers=workers),ServeHarness(workers=workers) as harness:
+                with Client.from_socket(harness.socket_path) as c:c.health()
+                def children():
+                    return sorted({int(p) for q in Path(f'/proc/{harness.process.pid}/task').glob('*/children') for p in q.read_text().split()})
+                pids=children();self.assertEqual(len(pids),workers);handles=[];peers=[]
+                try:
+                    for pid in pids:
+                        self.assertEqual(os.readlink(f'/proc/{pid}/exe'),harness.binary)
+                        h=os.pidfd_open(pid);handles.append(h);signal.pidfd_send_signal(h,signal.SIGSTOP)
+                    for _ in range(workers):
+                        peer=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);peer.settimeout(3);peer.connect(harness.socket_path);peers.append(peer)
+                        cid=uuid.uuid4().hex
+                        peer.sendall(_encode({'kind':'init','profile':'egress-socket-1','connection':cid,'identity':dict(expected_identity()),'rule_profile':dict(expected_rule_profile())}))
+                        ready=receive(peer)
+                        peer.sendall(_encode({'kind':'filter','connection':cid,'generation':ready['generation'],'id':'1','budget_ms':3000,'mode':'text','text':'ordinary '*10000}))
+                    time.sleep(.03)
+                    for peer in peers:peer.close()
+                    cutoff=time.monotonic()+3
+                    # No filter or health call triggers replacement: supervision owns it.
+                    while time.monotonic()<cutoff:
+                        current=children()
+                        if len(current)==workers and not(set(current)&set(pids)):break
+                        time.sleep(.01)
+                    self.assertEqual(len(children()),workers)
+                    self.assertFalse(set(children())&set(pids),'all lost workers must respawn independently')
+                    with Client.from_socket(harness.socket_path) as c:
+                        cutoff=time.monotonic()+3
+                        while True:
+                            try:
+                                self.assertEqual(c.string('ordinary after all disconnects'),('ordinary after all disconnects',[]));break
+                            except CaviarError as error:
+                                if error.code!='unavailable' or time.monotonic()>=cutoff:raise
+                                time.sleep(.01)
+                finally:
+                    for peer in peers:peer.close()
+                    for h in handles:
+                        try:signal.pidfd_send_signal(h,signal.SIGCONT)
+                        except ProcessLookupError:pass
+                        os.close(h)
+
+    def test_near_cap_html_and_unicode_do_not_poison_worker(self):
+        from caviar_redact import CaviarError,max_value_bytes
+        with ServeHarness(workers=1) as harness,Client.from_socket(harness.socket_path,timeout=8) as c:
+            c.health()
+            for token in ('<>&','\u2028\u2029'):
+                text=token*(max_value_bytes()//len(token.encode())-128)
+                actual,hits=c.string(text)
+                self.assertTrue(actual==text,'benign near-cap content changed');self.assertEqual(hits,[])
+                self.assertEqual(c.string('ordinary after near cap'),('ordinary after near cap',[]))
+            from caviar_redact.incidents import Delivery
+            class Capture:
+                def emit(self,**metadata):return Delivery(None,'queued')
+            result=c.filter_or_original('x'*(2<<20),writer=Capture())
+            self.assertEqual(result.error,'request_too_large')
+            self.assertEqual(c.string('ordinary after local cap refusal'),('ordinary after local cap refusal',[]))

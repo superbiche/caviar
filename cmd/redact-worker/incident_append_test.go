@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"github.com/superbiche/caviar/internal/spool"
 	"github.com/superbiche/caviar/internal/wire"
+	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
 	"testing"
@@ -62,5 +63,41 @@ func TestKeylessAppendHelperInputDeadline(t *testing.T) {
 	before := time.Now()
 	if appendRun(delayedInput{release}, new(bytes.Buffer)) == 0 || time.Since(before) > 150*time.Millisecond {
 		t.Fatal("helper input wait unbounded")
+	}
+}
+
+func TestKeylessAppendHelperContentionIsRetryNotWriterFailure(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile(filepath.Join(root, spool.Lock), os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err = unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Flock(int(lock.Fd()), unix.LOCK_UN)
+	var output bytes.Buffer
+	if appendRun(appendFrame(t, root, metadataRecord()), &output) != 0 {
+		t.Fatal("known contention lost its status")
+	}
+	response, err := wire.ReadFrame(&output, 128)
+	if err != nil || response["status"] != "retry" {
+		t.Fatal("known contention was not retryable")
+	}
+	if _, err = os.Stat(filepath.Join(root, spool.Active)); !os.IsNotExist(err) {
+		t.Fatal("retry already wrote bytes")
+	}
+	_ = unix.Flock(int(lock.Fd()), unix.LOCK_UN)
+	output.Reset()
+	if appendRun(appendFrame(t, root, metadataRecord()), &output) != 0 {
+		t.Fatal("released helper failed")
+	}
+	response, err = wire.ReadFrame(&output, 128)
+	if err != nil || response["status"] != "written" {
+		t.Fatal("released helper not written")
 	}
 }
