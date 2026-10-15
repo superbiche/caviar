@@ -310,11 +310,16 @@ class SocketClient:
                 code = reply["code"]
                 raise CaviarError(code if type(code) is str and code in REMOTE_CODES else "protocol")
             if mode == "health":
-                if (not _exact(reply, (*base, "kind", "status", "identity", "rule_profile", "key_scope"))
-                        or reply["kind"] != "health" or reply["status"] != "ready"
+                live, configured = reply.get("live_workers"), reply.get("workers")
+                if (not _exact(reply, (*base, "kind", "status", "identity", "rule_profile", "key_scope", "live_workers", "workers"))
+                        or type(live) is not int or type(configured) is not int
+                        or not 1 <= configured <= 32 or not 0 <= live <= configured
+                        or reply["kind"] != "health" or reply["status"] != ("ready" if live == configured else "degraded")
                         or reply["identity"] != self._identity or reply["key_scope"] != self._key_scope
                         or reply["rule_profile"] != self._rule_profile):
                     raise CaviarError("protocol")
+                if live == 0:
+                    raise CaviarError("unavailable")
                 _remaining(cutoff)
                 if self._closed:
                     raise CaviarError("closed")

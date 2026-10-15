@@ -37,11 +37,16 @@ that one inherited named Unix listener; there is no fallback bind. It checks
 SO_PEERCRED before parsing frames. The service is Type=notify, KillMode=mixed,
 TimeoutStopSec=6s. It notifies READY only after verified keyed worker init and
 a synthetic self-test. The verified accepting supervisor remains ready while
-background slot recovery replaces dead children; a live child is not an init or
-health precondition. Recovery is serialized, reaps before replacing, and backs
+background slot recovery replaces dead children; a live child is not an init
+precondition. Health reports live_workers/workers, ready or degraded, and the
+bindings refuse unavailable at zero live children. Recovery is serialized, reaps before replacing, and backs
 off from 25 ms to 1 s for failed starts or repeated short-lived children.
-Calls without a live slot can refuse unavailable before submission; no submitted
-filter is replayed. Cold ready within 2 s is a hard acceptance gate, with
+Admission selects any live idle sibling, or waits inside its existing 250 ms
+budget for recovery (busy on expiry); no submitted filter is replayed. Five
+consecutive failed starts terminate the generation through the existing drain
+and reap path with worker_failure, allowing systemd to restart it. A live busy
+child still counts as live; health is not an idle-capacity reservation.
+Cold ready within 2 s is a hard acceptance gate, with
 loaded-host burst evidence required. It also starts without NOTIFY_SOCKET in
 the consumer harness.
 

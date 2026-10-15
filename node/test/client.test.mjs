@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readlinkSync, existsSync, mkdtempSync, mkdirSync, cpSync, readFileSync, writeFileSync, rmSync, chmodSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
@@ -22,6 +23,47 @@ function pids() {
   return found;
 }
 const baseline = pids();
+test('socket health validates liveness and refuses total loss after init', {timeout: 3000}, async () => {
+  for (const vector of [
+    {live:2,workers:2,status:'ready'}, {live:1,workers:2,status:'degraded'},
+    {live:0,workers:2,status:'degraded',error:'unavailable'},
+    {live:1,workers:2,status:'ready',error:'protocol'},
+    {live:true,workers:2,status:'degraded',error:'protocol'},
+    {live:33,workers:33,status:'ready',error:'protocol'}]) {
+    const root=mkdtempSync('/tmp/caviar-health-'),path=root+'/s',peers=new Set();
+    const server=createServer(peer=>{
+      peers.add(peer);peer.on('close',()=>peers.delete(peer));peer.on('error',()=>{});
+      let buffer=Buffer.alloc(0),init;
+      peer.on('data',bytes=>{
+        buffer=Buffer.concat([buffer,bytes]);
+        while(buffer.length>=8){
+          const size=Number(buffer.readBigUInt64BE());if(size>16384){peer.destroy();return;}
+          if(buffer.length<8+size)return;
+          const request=JSON.parse(buffer.subarray(8,8+size));buffer=buffer.subarray(8+size);
+          let reply;
+          if(request.kind==='init'){
+            init=request;reply={kind:'ready',profile:request.profile,connection:request.connection,
+              generation:'d'.repeat(32),identity:request.identity,rule_profile:request.rule_profile,key_scope:{domain:'test',epoch:'one'}};
+          }else{
+            reply={kind:'health',connection:request.connection,generation:request.generation,id:request.id,
+              status:vector.status,live_workers:vector.live,workers:vector.workers,
+              identity:init.identity,rule_profile:init.rule_profile,key_scope:{domain:'test',epoch:'one'}};
+          }
+          const body=Buffer.from(JSON.stringify(reply)),header=Buffer.alloc(8);header.writeBigUInt64BE(BigInt(body.length));peer.write(Buffer.concat([header,body]));
+        }
+      });
+    });
+    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(path,resolve);});chmodSync(path,0o600);
+    const client=Client.fromSocket(path);
+    try{
+      if(vector.error)await assert.rejects(client.health(),code(vector.error));
+      else assert.equal((await client.health()).release,'0.4.2');
+    }finally{
+      await client.close();for(const peer of peers)peer.destroy();
+      await new Promise(resolve=>server.close(resolve));rmSync(root,{recursive:true,force:true});
+    }
+  }
+});
 test('configuration fails closed', async () => {
   for (const k of [undefined, 'private', new Uint8Array(15), new Uint8Array(65537)]) assert.throws(()=>new Client(k),code('invalid_key'));
   assert.throws(()=>new Client(null),code('key_required'));

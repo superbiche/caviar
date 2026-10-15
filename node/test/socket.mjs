@@ -74,3 +74,15 @@ try {
   const [keptAssignmentValue, keptAssignmentHits] = await fast.value({token: assignmentBody});
   assert(keptAssignmentValue.token === assignmentBody, 'structural receiver must remain omitted'); assert.deepEqual(keptAssignmentHits, []);
 } finally { await fast.close(); }
+
+for(const profile of ['full-1','fast-1']) {
+  const client=Client.fromSocket(path,{ruleProfile:profile}),events=[];
+  const text=Array.from({length:70},(_,i)=>'lbx1'+'_'+createHash('sha256').update('policy-burst-'+i).digest('hex')).join(' ');
+  try {
+    const result=await client.filterOrOriginal(text,{writer:{emit(m){events.push(m);return {eventId:null,status:'queued'};}}});
+    assert.equal(result.status,'redacted');assert.equal(events.length,64);
+    assert.equal(events[0].kind,'metadata_incomplete');assert.equal(events[0].count,7);assert.equal(events[0].findingsOmitted,7);
+    assert(events.slice(1).every(e=>e.kind==='secret_observed'));
+  }finally{await client.close();}
+}
+console.log('real worker marker-first burst: PASS');

@@ -528,9 +528,12 @@ export class SocketClient {
       if (exact(reply, [...Object.keys(base), 'kind', 'code']) && reply.kind === 'error') fail(SOCKET_CODES.has(reply.code) ? reply.code : 'protocol');
       if (mode === 'health') {
         remaining(this.cutoff); if (this.closed) fail('closed');
-        if (!exact(reply, [...Object.keys(base), 'kind', 'status', 'identity', 'rule_profile', 'key_scope'])
-            || reply.kind !== 'health' || reply.status !== 'ready' || !sameObject(reply.identity, this.identity)
+        if (!exact(reply, [...Object.keys(base), 'kind', 'status', 'identity', 'rule_profile', 'key_scope', 'live_workers', 'workers'])
+            || !Number.isSafeInteger(reply.workers) || reply.workers < 1 || reply.workers > 32
+            || !Number.isSafeInteger(reply.live_workers) || reply.live_workers < 0 || reply.live_workers > reply.workers
+            || reply.kind !== 'health' || reply.status !== (reply.live_workers === reply.workers ? 'ready' : 'degraded') || !sameObject(reply.identity, this.identity)
             || !sameObject(reply.rule_profile, this.profile) || !sameObject(reply.key_scope, this.scope)) fail('protocol');
+        if (reply.live_workers === 0) fail('unavailable');
         return Object.freeze({...this.identity});
       }
       if (!exact(reply, [...Object.keys(base), 'kind', 'result', 'hits', 'findings', 'findings_omitted']) || reply.kind !== 'result'
@@ -623,6 +626,7 @@ export class SocketPool {
 }
 
 
+const INCIDENT_QUEUE_EVENTS = 64;
 
 
 
@@ -687,7 +691,7 @@ export class IncidentWriter {
           fingerprint: m.fingerprint ?? null, count: m.count ?? 1, code: m.code ?? null, signal: m.signal ?? null,
           exposure: m.exposure ?? 'unknown', context: m.context ?? {}, occurred_at: null, observed_at: now, findings_omitted: m.findingsOmitted ?? 0}};
       const data = Buffer.from(JSON.stringify(event) + '\n');
-      if (data.length > 8192 || this.pending.size >= 64 || this.bytes + data.length > (256 << 10)) throw new Error();
+      if (data.length > 8192 || this.pending.size >= INCIDENT_QUEUE_EVENTS || this.bytes + data.length > (256 << 10)) throw new Error();
       if (!this.worker) this.start();
       this.pending.set(id, data.length); this.bytes += data.length;
       try { this.worker.postMessage({kind: 'event', id, data}); }
@@ -757,9 +761,11 @@ export async function filterOrOriginal(client                           , input 
     return Object.freeze({content: input, status: 'unprocessed', hits: [], error: code, incidents: deliveries});
   }
   const [content, hits, metadata] = response;
-  for (const finding of metadata.findings) emit({kind: 'secret_observed', priority: opts.exposure === 'storage_seen' ? 1 : 2,
+  const findings = metadata.findings.slice(0, INCIDENT_QUEUE_EVENTS - 1);
+  const omitted = metadata.findings_omitted + metadata.findings.length - findings.length;
+  if (omitted) emit({kind: 'metadata_incomplete', priority: 1, count: omitted, signal: 'findings_omitted', findingsOmitted: omitted});
+  for (const finding of findings) emit({kind: 'secret_observed', priority: opts.exposure === 'storage_seen' ? 1 : 2,
     rule: finding.rule, fingerprint: finding.fingerprint, count: finding.count, identity: metadata.identity,
     ruleProfile: metadata.rule_profile, keyEpoch: metadata.key_scope.epoch, observedDomain: metadata.key_scope.domain});
-  if (metadata.findings_omitted) emit({kind: 'metadata_incomplete', priority: 1, signal: 'findings_omitted', findingsOmitted: metadata.findings_omitted});
   return Object.freeze({content, status: hits.length ? 'redacted' : 'unchanged', hits, error: null, incidents: deliveries});
 }

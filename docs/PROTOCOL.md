@@ -90,8 +90,17 @@ rules_mismatch. Legacy direct APIs retain full-1 defaults.
 | filter | `kind:"filter"`, `connection`, `generation`, `id`, `budget_ms`, `mode:"text"/"value"`, `text`/`value` |
 | result | `kind:"result"`, `connection`, `generation`, `id`, `result`, `hits`, `findings`, `findings_omitted` |
 | health | `kind:"health"`, `connection`, `generation`, `id`, `budget_ms` |
-| health result | `kind:"health"`, `connection`, `generation`, `id`, `status:"ready"`, `identity`, `rule_profile`, `key_scope` |
+| health result | `kind:"health"`, `connection`, `generation`, `id`, `status:"ready"/"degraded"`, `live_workers`, `workers`, `identity`, `rule_profile`, `key_scope` |
 | operation refusal | `kind:"error"`, `connection`, `generation`, `id`, `code` |
+
+Health counts configured workers (1..32) and live children (0..workers), including
+busy live children. Status is ready exactly when all configured children are
+live, degraded otherwise. Init is independent of child liveness. The three
+binding health APIs retain their Identity success return for nonzero liveness;
+zero live workers raises unavailable, so a consumer probe detects total loss.
+Counts are a momentary sample, not an idle-capacity reservation. Recovery exits
+the service with worker_failure after five consecutive failed starts; deployment
+supervision owns restart/rate limiting. No submitted filter is replayed.
 
 IDs are consecutive positive decimal strings of at most 20 digits. The client
 clips its encompassing deadline to 8 s (health 3 s), sends remaining integer

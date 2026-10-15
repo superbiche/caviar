@@ -34,6 +34,18 @@ type worker struct {
 	reaped     chan struct{}
 }
 
+func (w *worker) live() bool {
+	if w == nil || w.stopped.Load() {
+		return false
+	}
+	select {
+	case <-w.reaped:
+		return false
+	default:
+		return true
+	}
+}
+
 func token() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {

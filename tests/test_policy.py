@@ -58,3 +58,34 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(metadata['signal'],'findings_omitted')
         self.assertEqual(metadata['findings_omitted'],3)
         self.assertNotIn('fingerprint',metadata)
+
+
+    def test_burst_marker_is_first_final_and_independent_of_sink_refusals(self):
+        for fail_after in (0, 4, 64):
+            client, writer = mock.Mock(), mock.Mock()
+            findings = [{"rule": "github-token", "fingerprint": "hmac-sha256:v1:"+format(i, "064x"), "count": 1} for i in range(70)]
+            client._call.return_value = ("masked", [], {"identity": {}, "rule_profile": {},
+                "key_scope": {"domain": "test", "epoch": "one"}, "findings": findings, "findings_omitted": 3})
+            emitted = []
+            def emit(**metadata):
+                emitted.append(metadata)
+                return Delivery(None, "queued" if len(emitted) <= fail_after else "failed")
+            writer.emit.side_effect = emit
+            result = filter_or_original(client, "ordinary", writer=writer)
+            self.assertEqual(len(emitted), 64)
+            self.assertEqual(emitted[0]["kind"], "metadata_incomplete")
+            self.assertEqual(emitted[0]["count"], 10)
+            self.assertEqual(emitted[0]["findings_omitted"], 10)
+            self.assertTrue(all(m["kind"] == "secret_observed" for m in emitted[1:]))
+            self.assertEqual(sum(d.status == "failed" for d in result.incidents), 64-fail_after)
+
+    def test_64_observations_reserve_one_marker_without_engine_omissions(self):
+        client, writer = mock.Mock(), mock.Mock()
+        client._call.return_value = ("masked", [], {"identity": {}, "rule_profile": {},
+            "key_scope": {"domain": "test", "epoch": "one"}, "findings": [
+                {"rule": "github-token", "fingerprint": "hmac-sha256:v1:"+"a"*64, "count": 1}]*64,
+            "findings_omitted": 0})
+        writer.emit.return_value = Delivery(None, "queued")
+        filter_or_original(client, "ordinary", writer=writer)
+        self.assertEqual(writer.emit.call_count, 64)
+        self.assertEqual(writer.emit.call_args_list[0].kwargs["findings_omitted"], 1)

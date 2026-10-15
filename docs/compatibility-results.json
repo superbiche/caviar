@@ -1,6 +1,6 @@
 {
   "release": "0.4.2",
-  "wheel_sha256": "acabf8f028e3b87f002cbaf30cdbecfd868a709c6bb9a07d49230c1c1c38243d",
+  "wheel_sha256": "4506544952256ac102c3960563c7ea06a0a85b96b0ecc7a3edc8cfbd099ee9a5",
   "current_oracles": {
     "corpus": {
       "kind": "corpus",
@@ -29,11 +29,11 @@
     "3.12": {
       "qualification": {
         "path": "docs/qualification-3.12.json",
-        "sha256": "fe79ac273d6d6a12cfc2ae52598d5fe2ff39687d82c341d3ded2c6e1542a8a97"
+        "sha256": "a4d13dba1f8d8769250f58d49fdf94b7adad5f16a35c185fb6d2ceef3bc9f720"
       },
       "differential": {
         "path": "docs/differential-3.12.json",
-        "sha256": "70d647ac0946803a768c7ea0886ee6f41dd106791e06238ba0c98af6a5190d03"
+        "sha256": "0f94f130811e8f8f35deec3baefae1f3ae1751dd0b38186c73e3f71e86c7dbe1"
       },
       "lifecycle": {
         "exit": 0,
@@ -46,8 +46,8 @@
           "tests",
           "-v"
         ],
-        "log_sha256": "da5fa5eae1395541a0d7b84cecd266a2d511dbaac306201dd2703f359802b4cc",
-        "log": "tmp/serve-implementation/installed-python-r2/lifecycle-3.12.log"
+        "log_sha256": "38914803e7f19567655802883881d5e6f04c0b230b53233f4aa158873a6d9f24",
+        "log": "tmp/serve-implementation/installed-python-r3/lifecycle-3.12.log"
       },
       "ready_identity_mutant": {
         "exit": 1,
@@ -59,17 +59,17 @@
           "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
           "-v"
         ],
-        "log_sha256": "d25c7aedf047f363f6392018ec3710dc84f22663c0c4381b1502409e4b25f0a6"
+        "log_sha256": "896b24aa38c9f143568e5dba28502a3ddda97e3968a075bcbce78cd2d03a2729"
       }
     },
     "3.13": {
       "qualification": {
         "path": "docs/qualification-3.13.json",
-        "sha256": "9ae164d8daeaedffc0e866147f7f3806ebff9be567730a40e8d66f4e694ff2d0"
+        "sha256": "4e795b00bfe66207758bd9623aad94ba98a37202fe275d5b6b8e44212f75e4bc"
       },
       "differential": {
         "path": "docs/differential-3.13.json",
-        "sha256": "f89e48773612a8f20a43dd9054137021575a5ba49b076f747fa3513cc0f9269f"
+        "sha256": "d99154fe6f3ade1cc91796a05fe5ba5c8615d1be85f55625718131e61316370d"
       },
       "lifecycle": {
         "exit": 0,
@@ -82,8 +82,8 @@
           "tests",
           "-v"
         ],
-        "log_sha256": "8c8a79fa4aff95cbe8aef4afe41f30fdaeeeb0d1478f8307b51e0ceaf8ccff04",
-        "log": "tmp/serve-implementation/installed-python-r2/lifecycle-3.13.log"
+        "log_sha256": "d22c48d4d4e0a7c167cab7ef721c2d4a66fcb184340a5c34bc9c39641d9d7da8",
+        "log": "tmp/serve-implementation/installed-python-r3/lifecycle-3.13.log"
       },
       "ready_identity_mutant": {
         "exit": 1,
@@ -95,17 +95,17 @@
           "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
           "-v"
         ],
-        "log_sha256": "4004beb81c939ad50fd906911bc40d988556d2eaec0f5e9d55c273971d26d53e"
+        "log_sha256": "50ad6db87cc521eee2aaeac8a03bc0cd0d2b407b70882786dffd91b18ac275de"
       }
     },
     "3.14": {
       "qualification": {
         "path": "docs/qualification-3.14.json",
-        "sha256": "524e3074f72d973be53a9d92e4551d0b3aedecd3f7f3144cd1a3550c9544d39f"
+        "sha256": "64cd34c881719cefa12ff4312ef4760cb5da0c7c931f734bb938b4494825044f"
       },
       "differential": {
         "path": "docs/differential-3.14.json",
-        "sha256": "dd2b2efa2fd06ea14de10b071fcde14bec4b83a196c5169e5979a54170e49d05"
+        "sha256": "f3218d2c4f8709df7e68754d5abf1fe677cec8ae8e16a15f789d47f9b9a4fec9"
       },
       "lifecycle": {
         "exit": 0,
@@ -118,8 +118,8 @@
           "tests",
           "-v"
         ],
-        "log_sha256": "eb091bf3c9401195d8a83b2dedfa19b07f4c12f2b26d9ba8ac4fe8149da0a6b6",
-        "log": "tmp/serve-implementation/round2/lifecycle-current-3.14.log"
+        "log_sha256": "29035371c579b84f6cf3a7e99413a98d6955b1893e0c154834aedf1b3c060381",
+        "log": "tmp/serve-implementation/round3/lifecycle-current-3.14.log"
       },
       "ready_identity_mutant": {
         "exit": 1,
@@ -131,7 +131,7 @@
           "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
           "-v"
         ],
-        "log_sha256": "8b6e5bdbc17d686e6d96b9306c339ad686c6803d586de0c89fda539fef5112dd"
+        "log_sha256": "1958a340f80d4f5dc728a04b906aec073c2238b3f9919c36a79b3cf141e4a1c8"
       }
     }
   }

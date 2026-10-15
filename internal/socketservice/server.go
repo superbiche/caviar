@@ -26,6 +26,7 @@ const socketProfile = "egress-socket-1"
 const requestMaximum = 2 << 20
 const responseMaximum = 8 << 20
 const inputBudget = 16 << 20
+const recoveryFailureLimit = 5
 
 var tokenPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
@@ -114,23 +115,37 @@ func (s *server) write(connection *net.UnixConn, reply map[string]any, deadline 
 // A verified supervisor remains ready while bounded recovery replaces children.
 func (s *server) accepting() bool { return !s.draining.Load() }
 
-func (s *server) recoverSlot(ctx context.Context, slot *workerSlot) {
+func (s *server) liveWorkers() int {
+	live := 0
+	for _, slot := range s.slots {
+		if slot.value.Load().live() {
+			live++
+		}
+	}
+	return live
+}
+
+func (s *server) recoverSlot(ctx context.Context, slot *workerSlot) error {
 	backoff := 25 * time.Millisecond
+	failedStarts := 0
 	for {
 		if w := slot.value.Load(); w != nil {
 			select {
 			case <-w.reaped:
 				slot.value.CompareAndSwap(w, nil)
-				if time.Since(w.started) < time.Second {
-					backoff *= 2
-					if backoff > time.Second {
-						backoff = time.Second
+				// Failed starts already advanced their backoff below.
+				if failedStarts == 0 {
+					if time.Since(w.started) < time.Second {
+						backoff *= 2
+						if backoff > time.Second {
+							backoff = time.Second
+						}
+					} else {
+						backoff = 25 * time.Millisecond
 					}
-				} else {
-					backoff = 25 * time.Millisecond
 				}
 			case <-ctx.Done():
-				return
+				return nil
 			}
 		}
 		timer := time.NewTimer(backoff)
@@ -138,19 +153,19 @@ func (s *server) recoverSlot(ctx context.Context, slot *workerSlot) {
 		case <-timer.C:
 		case <-ctx.Done():
 			timer.Stop()
-			return
+			return nil
 		}
 		if ctx.Err() != nil || s.draining.Load() {
-			return
+			return nil
 		}
 		select {
 		case s.spawnGate <- struct{}{}:
 		case <-ctx.Done():
-			return
+			return nil
 		}
 		if ctx.Err() != nil || s.draining.Load() {
 			<-s.spawnGate
-			return
+			return nil
 		}
 		attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
 		w, err := startWorker(attempt, s.options.Executable, s.options.Key, s.options.Identity)
@@ -159,11 +174,72 @@ func (s *server) recoverSlot(ctx context.Context, slot *workerSlot) {
 			slot.value.Store(w)
 		}
 		<-s.spawnGate
+		if ctx.Err() != nil || s.draining.Load() {
+			return nil
+		}
 		if err != nil {
+			failedStarts++
+			if failedStarts == recoveryFailureLimit {
+				return errors.New("worker_failure")
+			}
 			backoff *= 2
 			if backoff > time.Second {
 				backoff = time.Second
 			}
+		} else {
+			failedStarts = 0
+		}
+	}
+}
+
+// Borrow each idle token at most once per scan; a dead slot never hides a live
+// sibling. Recovery updates the same slot pointers without owning idle tokens.
+func (s *server) takeLiveSlot(ctx context.Context, timeout <-chan time.Time) (*workerSlot, *worker, error) {
+	held := make([]*workerSlot, 0, len(s.slots))
+	restore := func() {
+		for _, slot := range held {
+			s.idle <- slot
+		}
+		held = held[:0]
+	}
+	for {
+		if s.draining.Load() {
+			return nil, nil, errors.New("unavailable")
+		}
+		var slot *workerSlot
+		select {
+		case slot = <-s.idle:
+		case <-timeout:
+			return nil, nil, errors.New("busy")
+		case <-ctx.Done():
+			return nil, nil, errors.New("deadline")
+		}
+	scan:
+		for {
+			w := slot.value.Load()
+			if w.live() {
+				restore()
+				return slot, w, nil
+			}
+			held = append(held, slot)
+			select {
+			case slot = <-s.idle:
+			default:
+				break scan
+			}
+		}
+		restore()
+		// No live idle child. Wait within the existing admission budget rather
+		// than spin on dead tokens or refuse during ordinary bounded recovery.
+		pause := time.NewTimer(5 * time.Millisecond)
+		select {
+		case <-pause.C:
+		case <-timeout:
+			pause.Stop()
+			return nil, nil, errors.New("busy")
+		case <-ctx.Done():
+			pause.Stop()
+			return nil, nil, errors.New("deadline")
 		}
 	}
 }
@@ -178,32 +254,20 @@ func (s *server) filter(ctx context.Context, mode string, value any, profiles ..
 	}
 	timer := time.NewTimer(250 * time.Millisecond)
 	defer timer.Stop()
-	var slot *workerSlot
-	select {
-	case slot = <-s.idle:
-	case <-timer.C:
-		<-s.queued
-		return nil, errors.New("busy")
-	case <-ctx.Done():
-		<-s.queued
-		return nil, errors.New("deadline")
-	}
+	slot, w, admissionError := s.takeLiveSlot(ctx, timer.C)
 	<-s.queued
+	if admissionError != nil {
+		return nil, admissionError
+	}
 	defer func() { s.idle <- slot }()
 	if s.draining.Load() {
 		return nil, errors.New("unavailable")
 	}
+	if ctx.Err() != nil {
+		return nil, errors.New("deadline")
+	}
 	execution, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	w := slot.value.Load()
-	if w == nil || w.stopped.Load() {
-		return nil, errors.New("unavailable")
-	}
-	select {
-	case <-w.reaped:
-		return nil, errors.New("unavailable")
-	default:
-	}
 	result, err := w.filter(execution, mode, value, profiles...)
 	if err != nil && err.Error() != "request_too_large" && err.Error() != "response_too_large" {
 		w.stop()
@@ -304,7 +368,13 @@ func (s *server) peer(connection *net.UnixConn) {
 					return errorReply("unavailable")
 				}
 				base["kind"] = "health"
-				base["status"] = "ready"
+				live := s.liveWorkers()
+				base["status"] = "degraded"
+				if live == len(s.slots) {
+					base["status"] = "ready"
+				}
+				base["live_workers"] = live
+				base["workers"] = len(s.slots)
 				base["identity"] = s.options.Identity
 				base["rule_profile"] = profile
 				base["key_scope"] = scope
@@ -379,6 +449,7 @@ func Run(ctx context.Context, listener *net.UnixListener, options Options) error
 	defer cancel()
 	recovery, cancelRecovery := context.WithCancel(ctx)
 	var recoveryWG sync.WaitGroup
+	var recoveryFailed atomic.Bool
 	var stopped sync.Once
 	var reapFailed atomic.Bool
 	stopWorkers := func() {
@@ -436,17 +507,24 @@ func Run(ctx context.Context, listener *net.UnixListener, options Options) error
 	}
 	for _, slot := range s.slots {
 		recoveryWG.Add(1)
-		go func(slot *workerSlot) { defer recoveryWG.Done(); s.recoverSlot(recovery, slot) }(slot)
+		go func(slot *workerSlot) {
+			defer recoveryWG.Done()
+			if err := s.recoverSlot(recovery, slot); err != nil {
+				recoveryFailed.Store(true)
+				s.draining.Store(true)
+				cancelRecovery()
+			}
+		}(slot)
 	}
 	defer func() { cancelRecovery(); recoveryWG.Wait() }()
 	if err := Ready(); err != nil {
 		return err
 	}
-	go func() { <-ctx.Done(); s.draining.Store(true); _ = listener.Close() }()
+	go func() { <-recovery.Done(); s.draining.Store(true); _ = listener.Close() }()
 	for {
 		connection, e := listener.AcceptUnix()
 		if e != nil {
-			if ctx.Err() != nil {
+			if recovery.Err() != nil {
 				break
 			}
 			return errors.New("unavailable")
@@ -475,7 +553,7 @@ func Run(ctx context.Context, listener *net.UnixListener, options Options) error
 	}
 	s.mu.Unlock()
 	stopWorkers()
-	if reapFailed.Load() {
+	if reapFailed.Load() || recoveryFailed.Load() {
 		return errors.New("worker_failure")
 	}
 	return nil

@@ -362,8 +362,17 @@ func (c *Client) request(ctx context.Context, mode string, value any) (result Re
 	result.RuleProfile = c.ruleProfile
 	result.KeyScope = c.scope
 	if mode == "health" {
-		if !exact(reply, "kind", "connection", "generation", "id", "status", "identity", "rule_profile", "key_scope") || reply["kind"] != "health" || reply["status"] != "ready" || !reflect.DeepEqual(reply["identity"], object(result.Identity)) || !reflect.DeepEqual(reply["rule_profile"], object(result.RuleProfile)) || !reflect.DeepEqual(reply["key_scope"], object(result.KeyScope)) {
+		live, liveError := number(reply["live_workers"])
+		configured, countError := number(reply["workers"])
+		status := "degraded"
+		if live == configured {
+			status = "ready"
+		}
+		if !exact(reply, "kind", "connection", "generation", "id", "status", "identity", "rule_profile", "key_scope", "live_workers", "workers") || liveError != nil || countError != nil || configured < 1 || configured > 32 || live < 0 || live > configured || reply["kind"] != "health" || reply["status"] != status || !reflect.DeepEqual(reply["identity"], object(result.Identity)) || !reflect.DeepEqual(reply["rule_profile"], object(result.RuleProfile)) || !reflect.DeepEqual(reply["key_scope"], object(result.KeyScope)) {
 			return result, failure("protocol")
+		}
+		if live == 0 {
+			return result, failure("unavailable")
 		}
 		c.state.Lock()
 		closed := c.closed

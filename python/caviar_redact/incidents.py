@@ -9,10 +9,13 @@ import json
 import os
 from pathlib import Path
 import queue
+
 import re
 import threading
 import time
 import uuid
+
+_QUEUE_EVENTS = 64
 
 _TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,128}\Z")
 _FINGERPRINT = re.compile(r"hmac-sha256:v1:[0-9a-f]{64}\Z")
@@ -39,7 +42,7 @@ class IncidentWriter:
         if not self.directory.is_absolute():
             raise ValueError("invalid incident directory")
         self._pid = os.getpid()
-        self._queue = queue.Queue(maxsize=64)
+        self._queue = queue.Queue(maxsize=_QUEUE_EVENTS)
         self._mutex = threading.Lock()
         self._bytes = 0
         self._closed = False

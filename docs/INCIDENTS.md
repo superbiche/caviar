@@ -15,8 +15,15 @@ only tool/hook/session/job/target/registry_digest, opaque bounded tokens.
 
 Kinds are secret_observed, redaction_failed, boundary_unrewritable,
 incident_delivery_failed, metadata_incomplete and sweep_signal.
-A positive findings_omitted emits metadata_incomplete with signal
-findings_omitted and that count; it is not delivery_failed, and carries no
+Each policy call emits at most 63 individual observations (the existing
+64-event queue bound minus one). Before those observations, a positive
+`findings_omitted = engine omissions + max(0, observations - 63)` emits exactly
+one metadata_incomplete marker with signal findings_omitted and that explicit,
+final value in both count and findings_omitted. With zero omissions there is no
+marker. It describes what the policy chose not to emit, not what the sink later
+refused. Later enqueue failures remain truthful Delivery.failed receipts and
+never change that marker. A queue already full from a previous call may refuse
+the marker like any other event. It is not delivery_failed, and carries no
 secret or invented fingerprint. Failure class 1 is unavailability,
 class 2 outside the supported contract, class 3 a boundary that cannot rewrite.
 A pass-1 observed redaction is priority 2/local_only; storage_seen raises it to

@@ -57,6 +57,26 @@ class RealServeTests(unittest.TestCase):
                     self.assertEqual(outcome.status,"redacted")
                     self.assertEqual(records[0]["rule_profile"],expected_rule_profile("fast-1"))
 
+    def test_real_policy_burst_emits_one_final_marker_before_63_observations(self):
+        from caviar_redact import Delivery
+        class Capture:
+            def __init__(self):self.records=[]
+            def emit(self,**metadata):
+                self.records.append(metadata)
+                return Delivery(None,"queued")
+        text=" ".join("lbx1"+"_"+hashlib.sha256(("policy-burst-"+str(i)).encode()).hexdigest() for i in range(70))
+        with ServeHarness() as harness:
+            for profile in ("full-1","fast-1"):
+                writer=Capture()
+                with Client.from_socket(harness.socket_path,rule_profile=profile) as client:
+                    result=client.filter_or_original(text,writer=writer)
+                self.assertEqual(result.status,"redacted")
+                self.assertEqual(len(writer.records),64)
+                self.assertEqual(writer.records[0]["kind"],"metadata_incomplete")
+                self.assertEqual(writer.records[0]["count"],7)
+                self.assertEqual(writer.records[0]["findings_omitted"],7)
+                self.assertTrue(all(r["kind"]=="secret_observed" for r in writer.records[1:]))
+
     def test_fast_assignment_observation_and_structural_boundary(self):
         import hmac
         from caviar_redact import expected_rule_profile
@@ -242,22 +262,75 @@ if(writer.health.written!==1 || receipt.status!=='queued') process.exitCode=1;
                         pass
                     os.close(handle)
             for _ in range(2):
-                cutoff=time.monotonic()+3
-                while True:
-                    try:
-                        actual=client.string("ordinary after replacement")
-                        break
-                    except CaviarError as error:
-                        if error.code!="unavailable" or time.monotonic()>=cutoff:raise
-                        time.sleep(.01) # known pre-execution refusal, never replay a submitted call
+                # A resumed live sibling is already available: no caller retry.
+                actual=client.string("ordinary after replacement")
                 self.assertEqual(actual,("ordinary after replacement",[]))
-            cutoff=time.monotonic()+3
+            cutoff=time.monotonic()+1.25
             while time.monotonic()<cutoff:
                 current=children()
                 if len(current)==2 and len(set(pids)-set(current))==1:break
                 time.sleep(.01) # replacement is supervisor-owned, not filter-triggered
             self.assertEqual(len(current),2)
             self.assertEqual(len(set(pids)-set(current)),1)
+
+    def test_recovery_window_is_bounded_and_live_sibling_never_refuses(self):
+        import os,signal
+        for count in (1,2):
+            with self.subTest(workers=count),ServeHarness(workers=count) as harness:
+                with Client.from_socket(harness.socket_path) as c:c.health()
+                parent=harness.process.pid
+                children=lambda: sorted({int(pid) for path in Path(f"/proc/{parent}/task").glob("*/children") for pid in path.read_text().split()})
+                old=children();self.assertEqual(len(old),count)
+                self.assertEqual(os.readlink(f"/proc/{old[0]}/exe"),harness.binary)
+                handle=os.pidfd_open(old[0])
+                try:
+                    signal.pidfd_send_signal(handle,signal.SIGKILL)
+                    reaped_by=time.monotonic()+.2
+                    while Path(f"/proc/{old[0]}").exists() and time.monotonic()<reaped_by:time.sleep(.001)
+                    self.assertFalse(Path(f"/proc/{old[0]}").exists(),"killed child did not reap")
+                    # Observe a known dead slot, not a kill racing an executing
+                    # request. This remains inside the 25 ms minimum backoff.
+                    time.sleep(.005)
+                    # Tight sequential calls reproduce F5; do not retry refusals.
+                    started=time.monotonic()
+                    with Client.from_socket(harness.socket_path,timeout=1) as client:
+                        for _ in range(32):
+                            self.assertEqual(client.string("ordinary bounded recovery"),("ordinary bounded recovery",[]))
+                    self.assertLess(time.monotonic()-started,.75)
+                    cutoff=time.monotonic()+1.25
+                    while time.monotonic()<cutoff:
+                        current=children()
+                        if len(current)==count and old[0] not in current:break
+                        time.sleep(.005)
+                    self.assertEqual(len(current),count)
+                    self.assertNotIn(old[0],current)
+                finally:os.close(handle)
+
+    def test_persistent_start_failure_is_visible_and_exits_for_restart(self):
+        import os,shutil,signal
+        from caviar_redact import CaviarError,server_binary
+        with tempfile.TemporaryDirectory(prefix="caviar-fail-start-",dir="/tmp") as root:
+            binary=Path(root)/"worker";shutil.copy2(server_binary(),binary);binary.chmod(0o700)
+            with ServeHarness(binary=str(binary),workers=1) as harness:
+                with Client.from_socket(harness.socket_path) as client:client.health()
+                pids={int(pid) for path in Path(f"/proc/{harness.process.pid}/task").glob("*/children") for pid in path.read_text().split()}
+                self.assertEqual(len(pids),1);pid=pids.pop();handle=os.pidfd_open(pid)
+                try:
+                    binary.chmod(0o600)
+                    signal.pidfd_send_signal(handle,signal.SIGKILL)
+                    cutoff=time.monotonic()+.4;degraded=False
+                    while time.monotonic()<cutoff:
+                        with Client.from_socket(harness.socket_path) as client:
+                            try:client.health()
+                            except CaviarError as error:
+                                if error.code!="unavailable":raise
+                                degraded=True;break
+                        time.sleep(.005)
+                    self.assertTrue(degraded,"total loss was not visible to health probe")
+                    self.assertNotEqual(harness.process.wait(timeout=4),0,"failed starts did not force restart")
+                    self.assertFalse(Path(f"/proc/{pid}").exists(),"old child not reaped")
+                finally:
+                    binary.chmod(0o700);os.close(handle)
 
     def test_exact_fingerprint_bytes_across_text_and_value(self):
         import hmac
@@ -330,13 +403,8 @@ if(writer.health.written!==1 || receipt.status!=='queued') process.exitCode=1;
                     self.assertEqual(len(children()),workers)
                     self.assertFalse(set(children())&set(pids),'all lost workers must respawn independently')
                     with Client.from_socket(harness.socket_path) as c:
-                        cutoff=time.monotonic()+3
-                        while True:
-                            try:
-                                self.assertEqual(c.string('ordinary after all disconnects'),('ordinary after all disconnects',[]));break
-                            except CaviarError as error:
-                                if error.code!='unavailable' or time.monotonic()>=cutoff:raise
-                                time.sleep(.01)
+                        # Admission waits within its own bound; no caller retry hides refusals.
+                        self.assertEqual(c.string('ordinary after all disconnects'),('ordinary after all disconnects',[]))
                 finally:
                     for peer in peers:peer.close()
                     for h in handles:

@@ -69,3 +69,17 @@ try {
   await rm(contendedRoot,{recursive:true,force:true});
 }
 console.log('contention retry and incomplete metadata vectors: PASS');
+
+// One call reserves the first queue position for a final policy omission count.
+for(const failAfter of [0,4,64]) {
+  const events=[];
+  const findings=Array.from({length:70},(_,i)=>({rule:'github-token',fingerprint:'hmac-sha256:v1:'+i.toString(16).padStart(64,'0'),count:1}));
+  const outcome=await filterOrOriginal({_call:async()=>['masked',[],{identity:{},rule_profile:{},key_scope:{domain:'scratch',epoch:'one'},findings,findings_omitted:3}]},'ordinary',{
+    writer:{emit(metadata){events.push(metadata);return {eventId:null,status:events.length<=failAfter?'queued':'failed'};}}
+  });
+  assert.equal(events.length,64);assert.equal(events[0].kind,'metadata_incomplete');
+  assert.equal(events[0].count,10);assert.equal(events[0].findingsOmitted,10);
+  assert(events.slice(1).every(e=>e.kind==='secret_observed'));
+  assert.equal(outcome.incidents.filter(d=>d.status==='failed').length,64-failAfter);
+}
+console.log('marker-first policy burst vectors: PASS');

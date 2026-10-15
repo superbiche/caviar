@@ -8,7 +8,7 @@ import threading
 import uuid
 
 from .client import CaviarError
-from .incidents import Delivery, IncidentWriter
+from .incidents import Delivery, IncidentWriter, _QUEUE_EVENTS
 from .socket_client import CODES
 
 _OUTSIDE = frozenset(("request_too_large", "response_too_large", "unsupported_value", "protocol"))
@@ -68,14 +68,16 @@ def filter_or_original(client, value, *, mode="text", writer=None, store_source=
         # Unexpected transport failures are not evidence that content was processed.
         deliveries.append(emit(kind="redaction_failed", failure_class=1, priority=1, code="worker_failure"))
         return FilterOutcome(original, "unprocessed", [], "worker_failure", tuple(deliveries))
-    for finding in metadata["findings"]:
+    findings = metadata["findings"][:_QUEUE_EVENTS - 1]
+    omitted = metadata["findings_omitted"] + len(metadata["findings"]) - len(findings)
+    if omitted:
+        deliveries.append(emit(kind="metadata_incomplete", failure_class=None, priority=1,
+                               count=omitted, findings_omitted=omitted, signal="findings_omitted"))
+    for finding in findings:
         deliveries.append(emit(kind="secret_observed", failure_class=None,
                                priority=1 if exposure == "storage_seen" else 2,
                                rule=finding["rule"], fingerprint=finding["fingerprint"], count=finding["count"],
                                identity=metadata["identity"], rule_profile=metadata["rule_profile"],
                                key_epoch=metadata["key_scope"]["epoch"],
                                observed_domain=metadata["key_scope"]["domain"]))
-    if metadata["findings_omitted"]:
-        deliveries.append(emit(kind="metadata_incomplete", failure_class=None, priority=1,
-                               findings_omitted=metadata["findings_omitted"], signal="findings_omitted"))
     return FilterOutcome(content, "redacted" if hits else "unchanged", hits, None, tuple(deliveries))

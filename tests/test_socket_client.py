@@ -82,9 +82,17 @@ class Peer:
                         return
                     if request["kind"] == "health":
                         reply = dict(base, kind="health", status="ready", identity=IDENTITY,
-                                     rule_profile=RULE_PROFILE, key_scope=ready["key_scope"])
+                                     rule_profile=RULE_PROFILE, key_scope=ready["key_scope"], live_workers=2, workers=2)
                         if self.action == "health_profile":
                             reply["rule_profile"] = dict(RULE_PROFILE, digest="f" * 64)
+                        if self.action == "health_zero":
+                            reply.update(status="degraded", live_workers=0)
+                        if self.action == "health_partial":
+                            reply.update(status="degraded", live_workers=1)
+                        if self.action == "health_count":
+                            reply["live_workers"] = True
+                        if self.action == "health_status":
+                            reply.update(live_workers=1)
                     else:
                         reply = dict(base, kind="result", result=request[request["mode"]],
                                      hits=[], findings=[], findings_omitted=0)
@@ -155,6 +163,16 @@ class SocketClientTests(unittest.TestCase):
     def test_health_validates_profile(self):
         with Peer("health_profile") as peer, Client.from_socket(peer.path) as client:
             self.code("protocol", client.health)
+
+    def test_health_exposes_total_loss_without_gating_init(self):
+        with Peer("health_zero") as peer, Client.from_socket(peer.path) as client:
+            self.code("unavailable", client.health)
+            self.assertEqual([v["kind"] for v in peer.seen], ["init", "health"])
+        with Peer("health_partial") as peer, Client.from_socket(peer.path) as client:
+            self.assertEqual(client.health(), IDENTITY)
+        for action in ("health_count", "health_status"):
+            with self.subTest(action=action), Peer(action) as peer, Client.from_socket(peer.path) as client:
+                self.code("protocol", client.health)
 
     def test_missing_endpoint_fast_and_closed(self):
         with tempfile.TemporaryDirectory() as directory:

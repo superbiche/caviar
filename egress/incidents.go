@@ -24,6 +24,8 @@ type Delivery struct {
 	Status  string
 }
 
+const incidentQueueEvents = 64
+
 // Incident accepts only declared metadata. It has no payload, excerpt or key field.
 type Incident struct {
 	Kind            string            `json:"kind"`
@@ -98,7 +100,7 @@ func NewWriter(options WriterOptions) (*Writer, error) {
 	if !filepath.IsAbs(options.Directory) || filepath.Clean(options.Directory) != options.Directory {
 		return nil, failure("invalid_incident")
 	}
-	return &Writer{options: options, queue: make(chan []byte, 64), done: make(chan struct{})}, nil
+	return &Writer{options: options, queue: make(chan []byte, incidentQueueEvents), done: make(chan struct{})}, nil
 }
 func uuid() string {
 	var b [16]byte
@@ -324,11 +326,17 @@ func (c *Client) FilterOrOriginal(ctx context.Context, value any, options Filter
 	if options.Exposure == "storage_seen" {
 		priority = 1
 	}
-	for _, f := range result.Findings {
-		emit(Incident{Kind: "secret_observed", Priority: priority, Rule: stringPointer(f.Rule), Fingerprint: stringPointer(f.Fingerprint), Count: f.Count, Identity: &result.Identity, RuleProfile: &result.RuleProfile, TrustDomain: result.KeyScope.Domain, KeyEpoch: &result.KeyScope.Epoch})
+	findings := result.Findings
+	omitted := result.FindingsOmitted
+	if len(findings) > incidentQueueEvents-1 {
+		omitted += len(findings) - (incidentQueueEvents - 1)
+		findings = findings[:incidentQueueEvents-1]
 	}
-	if result.FindingsOmitted > 0 {
-		emit(Incident{Kind: "metadata_incomplete", Priority: 1, Signal: stringPointer("findings_omitted"), FindingsOmitted: result.FindingsOmitted})
+	if omitted > 0 {
+		emit(Incident{Kind: "metadata_incomplete", Priority: 1, Count: omitted, Signal: stringPointer("findings_omitted"), FindingsOmitted: omitted})
+	}
+	for _, f := range findings {
+		emit(Incident{Kind: "secret_observed", Priority: priority, Rule: stringPointer(f.Rule), Fingerprint: stringPointer(f.Fingerprint), Count: f.Count, Identity: &result.Identity, RuleProfile: &result.RuleProfile, TrustDomain: result.KeyScope.Domain, KeyEpoch: &result.KeyScope.Epoch})
 	}
 	state := "unchanged"
 	if len(result.Hits) > 0 {
