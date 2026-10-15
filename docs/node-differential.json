@@ -1,28 +1,30 @@
 {
   "node": "v24.18.1",
   "package_name": "@superbiche-private/caviar",
-  "package_version": "0.4.0",
-  "worker_release": "0.4.0",
+  "package_version": "0.4.2-rc.2",
+  "worker_release": "0.4.2",
   "identity": {
     "protocol": 1,
-    "release": "0.4.0",
+    "release": "0.4.2",
     "rules": "redact-v7",
-    "source": "ba4ce5b2b7ae1fcb2b39f5c0f9aec13358c05eb7",
+    "source": "520dde05f157c5ac288a71c0571ffe3080c5a50b",
     "corpus": "d17eb1da7ef35fb4c10a9021357576c66443da897a43cef3fc3a58d18d962e67"
   },
   "artifact_hashes": {
-    "package.json": "9685166b64c7f36966c046c885738d15fc2d0132ce66a453fda32dca8de374aa",
-    "README.md": "7f2072581740f8528ffb7b204bef0f7a4c9369f9b833809601eaecfa32d0e02c",
+    "package.json": "31f64f8ed4708714b3e2a7293d6ff1c77fef3951d1a673d71c5af70ec4f210d3",
+    "README.md": "14fd01efcf10bad9b571116c9bcf05e3a4c8ac56bb62aebeaadfff05d58be68c",
     "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
-    "THIRD-PARTY-NOTICES.md": "76d581795658a5d6752d1a1d0987891b7334363fe3df96b37ab65e9ca9728360",
-    "src/index.ts": "0ee10b0ea3d6df62cdb6ee6439c0d6201b0f8e0f1d34843731b3d356518cd1dd",
-    "lib/index.js": "e829cdf72485458aad9c965cbc6cc2ac6fde70fbb6a48cc393db9eab8f6cd29e",
-    "lib/index.d.ts": "cd9b10ddb0bc1129620454c1db91105b5862d986224d58218d1bf4c47cccba04",
-    "_bin/caviar-redact-worker": "71b7460862cf19a7e6e58c1c373f9463d9bc91048535a6edd4d354093ff5b378",
-    "_bin/manifest.json": "806ca5510388ed836066306983f951375a041cd0d7a011d4a2b038a0aa195d07"
+    "THIRD-PARTY-NOTICES.md": "6a86e5014e4eb523ab83d2a7051b563f295b53f489bedc5d1523b8e67ef4d623",
+    "src/index.ts": "c1c20c153657012ad30c10c63318156df45d6c2cc075d27bafe3e73412275a4f",
+    "src/incident_sink.ts": "3e76984d318d10d2c694092b7f57f6a0ed17497de488433d9578fc04fe3cbe38",
+    "lib/incident_sink.js": "1f50e3428dc47e3fcd75dafb8a7183ebc19d8cb9f369f677bd572043cee277c4",
+    "lib/index.js": "573b9498894a4c5e631a202f3a8a8155e597fd36011ed0553ec2fb92fb203682",
+    "lib/index.d.ts": "3aee3a6518dbae45f5e5bb183dd8409df9057c805b5e3a5bf8e3bdd691b4d769",
+    "_bin/caviar-redact-worker": "88417ab4909ad319cea552556054c2ab3466fc5b1ccf86403c09ef3c39db52c5",
+    "_bin/manifest.json": "a243a5f9e646b02aefaf0810f7a07180ef0f398589de5638e229aa95d9d7f369"
   },
   "package_path": "tmp/delivery-work/installed/node/node_modules/@superbiche-private/caviar",
-  "qualification_generator_sha256": "82a5726ef2b62ecd8e608fa7ccd1e6e236ac2228dcf0bbcb04b0cf642a49025a",
+  "qualification_generator_sha256": "48a300f1db0348e9e2abd6bf1fe0c259c85a3e75ab850240d9d6afe277eeb9d6",
   "oracle": {
     "kind": "differential",
     "records": 40000,

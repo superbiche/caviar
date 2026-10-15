@@ -51,7 +51,8 @@ def build():
         shutil.rmtree(build_source)
     build_source.mkdir()
     shutil.copyfile(ROOT / "go.mod", build_source / "go.mod")
-    for name in ("cmd", "internal"):
+    shutil.copyfile(ROOT / "go.sum", build_source / "go.sum")
+    for name in ("cmd", "internal", "egress"):
         shutil.copytree(ROOT / name, build_source / name)
     (build_source / "redact").mkdir()
     for name in provenance["runtime_files"]:
@@ -70,6 +71,17 @@ def build():
                 "compiler": compiler, "cgo": False, "size": worker.stat().st_size,
                 "sha256": hashlib.sha256(worker.read_bytes()).hexdigest(),
                 "upstream": provenance}
+    definitions = json.loads((ROOT / "docs/RULE-PROFILES.json").read_text())
+    assert definitions["schema"] == "caviar-rule-profiles/1"
+    assert set(definitions["profiles"]) == {"full-1", "fast-1"}, "unqualified profile"
+    descriptor=definitions["profiles"]["full-1"]
+    assert set(descriptor)=={"name","rules","source","ordered_rules"}
+    assert descriptor["name"]=="full-1" and descriptor["rules"]==provenance["rules"] and descriptor["source"]==provenance["source"], "profile/source skew"
+    fast=definitions["profiles"]["fast-1"]
+    assert set(fast)==set(descriptor) and fast["name"]=="fast-1" and fast["rules"]==provenance["rules"] and fast["source"]==provenance["source"], "fast profile/source skew"
+    assert fast["ordered_rules"]==descriptor["ordered_rules"][2:17]+["env-secret-assignment"] and len(fast["ordered_rules"])==16, "fast profile allowlist skew"
+    manifest["rule_profiles"] = {name: hashlib.sha256(json.dumps(profile,sort_keys=True,separators=(",", ":")).encode()).hexdigest()
+                                for name,profile in definitions["profiles"].items()}
     (destination / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     from setuptools.build_meta import build_wheel
     result = build_wheel(str(ROOT / "dist"))

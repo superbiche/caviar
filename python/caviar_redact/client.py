@@ -163,6 +163,12 @@ class Client:
     generation after failure; the failed call is never replayed.
     """
 
+    @classmethod
+    def from_socket(cls, path=None, *, timeout=8.0, rule_profile="full-1"):
+        """Create an explicit keyless socket client; direct constructors are unchanged."""
+        from .socket_client import SocketClient
+        return SocketClient(path, timeout=timeout, rule_profile=rule_profile)
+
     def __init__(self, key, *, timeout=5.0, allow_plain=False):
         if key is None:
             if allow_plain is not True:

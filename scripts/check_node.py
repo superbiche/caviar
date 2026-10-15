@@ -17,9 +17,9 @@ def verify():
     assert receipt['artifact_sha256']==artifact['artifact_sha256']
     assert receipt['members']==artifact['members']
     for name, expected in receipt['test_hashes'].items():
-        assert name in ('node/test/client.test.mjs', 'node/test/types.ts', 'scripts/test_node.py','scripts/test_emit_node.mjs')
+        assert name in ('node/test/client.test.mjs', 'node/test/types.ts', 'scripts/test_node.py','scripts/test_emit_node.mjs', 'node/test/socket.mjs', 'node/test/incidents.mjs')
         assert hashlib.sha256((ROOT/name).read_bytes()).hexdigest()==expected
-    assert set(receipt['test_hashes'])=={'node/test/client.test.mjs','node/test/types.ts','scripts/test_node.py','scripts/test_emit_node.mjs'}
+    assert set(receipt['test_hashes'])=={'node/test/client.test.mjs','node/test/types.ts','scripts/test_node.py','scripts/test_emit_node.mjs', 'node/test/socket.mjs', 'node/test/incidents.mjs'}
     pins=json.loads((ROOT/'docs/UPSTREAM.json').read_text())
     from prepare import prepare
     prepare()

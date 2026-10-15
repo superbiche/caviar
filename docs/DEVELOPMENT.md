@@ -9,7 +9,8 @@ under ignored `tmp/`:
 python3 scripts/prepare.py
 ```
 
-This materializes the 598-seed redact-v7 corpus and its Python reference. An
+This materializes the 598-seed redact-v7 corpus, its Python reference, and the
+supplementary profile URI witness from its own hash-pinned encoded fixture. An
 existing altered output, invalid hash, gzip header fields, extra member,
 noncanonical encoding, excessive size, traversal or symlink refuses. Never
 commit plaintext or print fixture values.

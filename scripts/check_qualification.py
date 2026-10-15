@@ -3,6 +3,7 @@
 # Copyright (C) 2026 Michel Tomas
 
 """Bind retained installed-route results to the exact rebuilt client/worker."""
+from binding_artifacts import FILES
 import hashlib
 import json
 import tomllib
@@ -14,7 +15,8 @@ pins = json.loads((ROOT / "docs/UPSTREAM.json").read_text())
 assert evidence["cases"] == pins["corpus_counts"]["parity_cases"] and not evidence["mismatches"], "binding parity failed"
 assert evidence["samples_per_row"] == 30 and len(evidence["p4_rows"]) == pins["corpus_counts"]["p4_rows"], "incomplete P4"
 assert not evidence["p4_over_budget"], "P4 over budget"
-assert "tmp/delivery-work/installed/" in evidence["binding_path"], "binding was not installed"
+assert Path(evidence["binding_path"]).parts[:3] == ("tmp", "delivery-work", "installed") and not Path(evidence["binding_path"]).is_absolute() and ".." not in Path(evidence["binding_path"]).parts
+assert set(evidence["artifact_hashes"]) == set(FILES), "binding was not installed"
 for name, expected in evidence["artifact_hashes"].items():
     path = ROOT / "python/caviar_redact" / name
     assert hashlib.sha256(path.read_bytes()).hexdigest() == expected, "qualified artifact mismatch"

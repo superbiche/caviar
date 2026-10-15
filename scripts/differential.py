@@ -3,6 +3,7 @@
 # Copyright (C) 2026 Michel Tomas
 
 """Bounded deterministic Go-worker/Python differential campaign, streamed."""
+from binding_artifacts import FILES
 import argparse
 import hashlib
 import gzip
@@ -86,9 +87,9 @@ def run(output, reference):
         result = {"seed": SEED, "cases": comparisons // 4, "comparisons": comparisons,
                   "differences": differences, "input_sha256": stream_digest.hexdigest(),
                   "identity": identity, "reference_sha256": pins["reference_sha256"],
-                  "binding_path": str(package), "text_cap": TEXT_CAP, "tree_depth_cap": 32,
+                  "binding_path": str(package.relative_to(ROOT)), "text_cap": TEXT_CAP, "tree_depth_cap": 32,
                   "artifact_hashes": {name: hashlib.sha256((package / name).read_bytes()).hexdigest()
-                      for name in ("client.py", "__init__.py", "_bin/manifest.json", "_bin/caviar-redact-worker")}}
+                      for name in FILES}}
         output.write_text(json.dumps(result, indent=2) + "\n")
     assert comparisons == CASES * 4 and not differences
 

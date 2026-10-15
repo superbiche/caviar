@@ -49,6 +49,12 @@ class Pool:
         self._acquire_timeout = float(acquire_timeout)
         self._owner_pid = os.getpid()
 
+    @classmethod
+    def from_socket(cls, path=None, *, size=2, acquire_timeout=.25, timeout=8.0, rule_profile="full-1"):
+        from .socket_pool import SocketPool
+        return SocketPool(path, size=size, acquire_timeout=acquire_timeout,
+                          timeout=timeout, rule_profile=rule_profile)
+
     def __enter__(self):
         return self
 

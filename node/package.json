@@ -1,8 +1,8 @@
 {
   "name": "@superbiche-private/caviar",
-  "version": "0.4.0",
+  "version": "0.4.2-rc.2",
   "type": "module",
-  "description": "Fail-closed Node client and bounded pool for the Caviar native redaction worker",
+  "description": "Strict Node clients and explicit continue-and-report policy for Caviar",
   "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=24"
@@ -21,5 +21,5 @@
       "import": "./lib/index.js"
     }
   },
-  "workerRelease": "0.4.0"
+  "workerRelease": "0.4.2"
 }

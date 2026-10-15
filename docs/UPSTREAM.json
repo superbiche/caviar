@@ -3,11 +3,13 @@
   "module": "github.com/superbiche/caviar",
   "source_kind": "git-tree",
   "source_path": "redact",
-  "source": "ba4ce5b2b7ae1fcb2b39f5c0f9aec13358c05eb7",
+  "source": "520dde05f157c5ac288a71c0571ffe3080c5a50b",
   "runtime_files": {
+    "findings.go": "ff339b41f90efe728377e6a3c7683545d75812d26712a72a6f408b8e88865ef6",
     "locate.go": "c33e4db46fbb2c6e4099f39acd22700ae60b87b10b26ff7a06411da751c7dc9d",
+    "profiles.go": "0b3eca63e5b9803a83b0abc3e3ea90f01ce55823b3b1a460fd65470d3d0bd6f3",
     "pyword_table.go": "95866ee260219e3d7b5de9fa016bc798b36f9ecd49453245aeb23a3c8a8dafe9",
-    "redact.go": "4ad188ca9c2ea4957f55b310b04775b6fefd7bcc218185220af836d83cd4b521"
+    "redact.go": "47ef7010021229508f3603c67fe4450b29f2d5458f66267c79c78c0bdbb49512"
   },
   "license_sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
   "rules": "redact-v7",

@@ -41,6 +41,8 @@ def build():
         'LICENSE': 'LICENSE', 'THIRD-PARTY-NOTICES.md': 'docs/THIRD-PARTY-NOTICES.md',
         'lib/index.js': 'node/lib/index.js', 'lib/index.d.ts': 'node/lib/index.d.ts',
         'src/index.ts': 'node/src/index.ts',
+        'src/incident_sink.ts': 'node/src/incident_sink.ts',
+        'lib/incident_sink.js': 'node/lib/incident_sink.js',
     }.items()}
     members.update({'_bin/caviar-redact-worker': worker, '_bin/manifest.json': manifest})
     payload = io.BytesIO()

@@ -1,16 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Michel Tomas
 
-// caviar-redact-worker is a serial framed-stdio overlay on Caviar's core. It emits no diagnostics or caller data to stderr.
+// caviar-redact-worker hosts strict stdio and supervised socket transports.
+// Stdio emits no diagnostics; serve logs fixed failure names, never caller data.
 package main
 
 import (
+	"context"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"github.com/superbiche/caviar/internal/socketservice"
 	"io"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 
 	"github.com/superbiche/caviar/internal/wire"
 	"github.com/superbiche/caviar/redact"
@@ -24,50 +31,8 @@ var release string
 var source string
 var corpus string
 
-func readFrame(r io.Reader) (map[string]any, error) {
-	var h [8]byte
-	if _, err := io.ReadFull(r, h[:]); err != nil {
-		return nil, err
-	}
-	n := binary.BigEndian.Uint64(h[:])
-	if n == 0 || n > requestCap {
-		return nil, wire.ErrInvalid
-	}
-	b := make([]byte, int(n))
-	if _, err := io.ReadFull(r, b); err != nil {
-		return nil, err
-	}
-	v, err := wire.Decode(b)
-	if err != nil {
-		return nil, err
-	}
-	m, ok := v.(map[string]any)
-	if !ok {
-		return nil, wire.ErrInvalid
-	}
-	return m, nil
-}
-func writeFrame(w io.Writer, m map[string]any) error {
-	b, err := json.Marshal(m)
-	if err != nil || len(b) > responseCap {
-		return wire.ErrInvalid
-	}
-	var h [8]byte
-	binary.BigEndian.PutUint64(h[:], uint64(len(b)))
-	for _, part := range [][]byte{h[:], b} {
-		for len(part) > 0 {
-			n, err := w.Write(part)
-			if err != nil {
-				return err
-			}
-			if n == 0 {
-				return io.ErrShortWrite
-			}
-			part = part[n:]
-		}
-	}
-	return nil
-}
+func readFrame(r io.Reader) (map[string]any, error)  { return wire.ReadFrame(r, requestCap) }
+func writeFrame(w io.Writer, m map[string]any) error { return wire.WriteFrame(w, m, responseCap) }
 func fields(m map[string]any, names ...string) bool {
 	if len(m) != len(names) {
 		return false
@@ -87,9 +52,10 @@ func serve(r io.Reader, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if !fields(init, "kind", "generation", "protocol", "key", "plain") || init["kind"] != "init" || init["protocol"] != json.Number("1") {
+	if !fields(init, "kind", "generation", "protocol", "key", "plain") || init["kind"] != "init" || (init["protocol"] != json.Number("1") && init["protocol"] != json.Number("2")) {
 		return wire.ErrInvalid
 	}
+	observations := init["protocol"] == json.Number("2")
 	g, ok := init["generation"].(string)
 	if !ok || len(g) != 32 {
 		return wire.ErrInvalid
@@ -101,6 +67,9 @@ func serve(r io.Reader, w io.Writer) error {
 	}
 	var key []byte
 	if plain {
+		if observations {
+			return wire.ErrInvalid
+		}
 		if init["key"] != nil {
 			return wire.ErrInvalid
 		}
@@ -115,7 +84,19 @@ func serve(r io.Reader, w io.Writer) error {
 		}
 	}
 	core := redact.New(key)
-	if err = writeFrame(w, identity(g)); err != nil {
+	profiles := map[string]*redact.Redactor{"full-1": core}
+	if observations {
+		fast, e := redact.NewProfile(key, "fast-1")
+		if e != nil {
+			return e
+		}
+		profiles["fast-1"] = fast
+	}
+	ready := identity(g)
+	if observations {
+		ready["protocol"] = 2
+	}
+	if err = writeFrame(w, ready); err != nil {
 		return err
 	}
 	for seq := uint64(1); ; seq++ {
@@ -132,21 +113,44 @@ func serve(r io.Reader, w io.Writer) error {
 		}
 		var result any
 		var hits []redact.Hit
+		var findings []redact.Finding
+		var omitted int
+		selected := core
+		names := []string{"kind", "generation", "id", "mode", mode}
+		if name, present := m["rule_profile"]; present {
+			if !observations {
+				return wire.ErrInvalid
+			}
+			text, ok := name.(string)
+			if !ok || profiles[text] == nil {
+				return wire.ErrInvalid
+			}
+			selected = profiles[text]
+			names = append(names, "rule_profile")
+		}
 		switch mode {
 		case "text":
-			if !fields(m, "kind", "generation", "id", "mode", "text") {
+			if !fields(m, names...) {
 				return wire.ErrInvalid
 			}
 			text, ok := m["text"].(string)
 			if !ok {
 				return wire.ErrInvalid
 			}
-			result, hits, err = core.String(text)
+			if observations {
+				result, hits, findings, omitted, err = selected.StringFindings(text)
+			} else {
+				result, hits, err = selected.String(text)
+			}
 		case "value":
-			if !fields(m, "kind", "generation", "id", "mode", "value") {
+			if !fields(m, names...) {
 				return wire.ErrInvalid
 			}
-			result, hits, err = core.Value(m["value"])
+			if observations {
+				result, hits, findings, omitted, err = selected.ValueFindings(m["value"])
+			} else {
+				result, hits, err = selected.Value(m["value"])
+			}
 		default:
 			return wire.ErrInvalid
 		}
@@ -159,8 +163,22 @@ func serve(r io.Reader, w io.Writer) error {
 			}
 			reply["result"] = result
 			reply["hits"] = hits
+			if observations {
+				if findings == nil {
+					findings = []redact.Finding{}
+				}
+				reply["findings"] = findings
+				reply["findings_omitted"] = omitted
+			}
 		}
 		if err = writeFrame(w, reply); err != nil {
+			if observations && errors.Is(err, wire.ErrTooLarge) {
+				refusal := map[string]any{"kind": "result", "generation": g, "id": m["id"], "error": "response_too_large"}
+				if e := writeFrame(w, refusal); e != nil {
+					return e
+				}
+				continue
+			}
 			return err
 		}
 	}
@@ -179,5 +197,52 @@ func run(r io.Reader, w io.Writer) (exitCode int) {
 	return 0
 }
 func main() {
-	os.Exit(run(os.Stdin, os.Stdout))
+	if len(os.Args) == 1 {
+		os.Exit(run(os.Stdin, os.Stdout))
+	}
+	if len(os.Args) == 2 && os.Args[1] == "incident-append" {
+		os.Exit(appendRun(os.Stdin, os.Stdout))
+	}
+	if os.Args[1] != "serve" {
+		os.Exit(2)
+	}
+	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	workers := flags.Int("workers", 2, "bounded worker count")
+	domain := flags.String("domain", "egress", "trust domain name")
+	epoch := flags.String("key-epoch", "initial", "non-secret key revision")
+	if flags.Parse(os.Args[2:]) != nil || flags.NArg() != 0 {
+		os.Exit(2)
+	}
+	listener, err := socketservice.Listener()
+	if err != nil {
+		serveExit(err)
+	}
+	defer listener.Close()
+	key, err := socketservice.Credential(os.Getenv("CREDENTIALS_DIRECTORY"))
+	if err != nil {
+		serveExit(err)
+	}
+	defer clear(key)
+	executable, err := os.Executable()
+	if err != nil {
+		os.Exit(1)
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer cancel()
+	settings := socketservice.Options{Executable: executable, Identity: map[string]any{"release": release, "rules": redact.RulesVersion, "source": source, "corpus": corpus}, ProfileDigest: redact.FullProfileDigest(source), Key: key, Domain: *domain, Epoch: *epoch, Workers: *workers}
+	if err = socketservice.Run(ctx, listener, settings); err != nil {
+		serveExit(err)
+	}
+}
+
+// Only service-level enum diagnostics; never an error repr, caller value or path.
+func serveExit(err error) {
+	code := "artifact"
+	switch err.Error() {
+	case "key_missing", "key_invalid", "artifact", "unavailable", "worker_failure", "deadline":
+		code = err.Error()
+	}
+	_, _ = fmt.Fprintln(os.Stderr, "caviar serve: "+code)
+	os.Exit(1)
 }

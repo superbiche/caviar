@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
+function killHost(child) { if (Number.isInteger(child.pid) && child.pid > 0) child.kill('SIGKILL'); }
 const dir = process.env.CAVIAR_NODE_PACKAGE;
 assert.ok(dir, 'explicit source or installed package under test required');
 const { Client, Pool, CaviarError, decodeJson } = await import(pathToFileURL(dir + '/lib/index.js'));
@@ -178,7 +179,7 @@ test('normal host exit kills its worker', {timeout:3000}, async () => {
     const pid=Number(out.trim());assert.ok(Number.isInteger(pid)&&pid>0);
     for(let i=0;i<50&&existsSync('/proc/'+pid+'/exe');i++)await delay(10);
     assert.equal(existsSync('/proc/'+pid+'/exe'),false);
-  }finally{host.kill('SIGKILL');}
+  }finally{killHost(host);}
 });
 
 test('unclosed idle Client permits natural host exit and reaps worker', {timeout:4000}, async () => {
@@ -193,7 +194,7 @@ test('unclosed idle Client permits natural host exit and reaps worker', {timeout
     assert.equal(rc,0);const pid=Number(out.trim());assert.ok(Number.isInteger(pid)&&pid>0);
     for(let i=0;i<50&&existsSync('/proc/'+pid+'/exe');i++)await delay(10);
     assert.equal(existsSync('/proc/'+pid+'/exe'),false);
-  } finally {clearTimeout(timer);host.kill('SIGKILL');await exited;}
+  } finally {clearTimeout(timer);killHost(host);await exited;}
 });
 test('worker without exec permission refuses artifact before init', async () => {
   mkdirSync('tmp/ts',{recursive:true});const fixture=mkdtempSync('tmp/ts/noexec-');
@@ -206,3 +207,127 @@ test('worker without exec permission refuses artifact before init', async () => 
   } finally {if(c)await c.close();rmSync(fixture,{recursive:true,force:true});}
 });
 test('no live package workers after suite',()=>assert.deepEqual(pids(),baseline));
+
+test('EMFILE before spawn has a handled artifact refusal and releases Pool admission', async () => {
+  const script = `
+    import cp from 'node:child_process';
+    import {openSync,closeSync} from 'node:fs';
+    import {syncBuiltinESMExports} from 'node:module';
+    const original=cp.spawn, originalKill=cp.ChildProcess.prototype.kill;
+    cp.ChildProcess.prototype.kill=function(...args){
+      if(!Number.isInteger(this.pid)||this.pid<=0) throw new Error('pre-spawn signaling forbidden');
+      return originalKill.apply(this,args);
+    };
+    cp.spawn=(...args)=>{
+      const fds=[];
+      try { for(;;) fds.push(openSync('/dev/null','r')); } catch(e) { if(e.code!=='EMFILE') throw e; }
+      try { return original(...args); } finally { for(const fd of fds) closeSync(fd); }
+    };
+    syncBuiltinESMExports();
+    const {Pool}=await import(${JSON.stringify(new URL('file://' + (process.env.CAVIAR_NODE_PACKAGE || new URL('..', import.meta.url).pathname) + '/lib/index.js').href)});
+    const pool=new Pool(new Uint8Array(32),1,{acquireTimeout:0,timeout:1});
+    for(let i=0;i<2;i++) {
+      let code;try { await pool.string('ordinary'); }catch(e){code=e.code;}
+      if(code!=='artifact') throw new Error('wrong bounded spawn refusal');
+    }
+    await pool.close();
+  `;
+  const host=spawn('/bin/bash',['-c','ulimit -n 64; exec "$1" --input-type=module -e "$2"','caviar-test',process.execPath,script],{stdio:['ignore','ignore','ignore']});
+  const exit=await new Promise(resolve=>host.once('close',resolve));
+  assert.equal(exit,0);
+});
+
+test('no pre-spawn signal from stop, close, deadline or exit cleanup (deterministic)', async () => {
+  const script = `
+    import assert from 'node:assert/strict';
+    import cp from 'node:child_process';
+    import {EventEmitter} from 'node:events';
+    import {syncBuiltinESMExports} from 'node:module';
+    const exits=[], originalOnce=process.once;
+    process.once=function(name,callback){if(name==='exit'){exits.push(callback);return this;}return originalOnce.call(this,name,callback);};
+    let spawned=null,signals=0;
+    function child(pid) {
+      const value=new EventEmitter();
+      Object.assign(value,{pid,exitCode:null,signalCode:null,_caviarClosed:true,
+        stdin:Object.assign(new EventEmitter(),{destroy(){},ref(){},unref(){}}),
+        stdout:Object.assign(new EventEmitter(),{destroy(){},ref(){},unref(){}}),
+        ref(){},unref(){},kill(){signals++;return true;}});
+      return value;
+    }
+    cp.spawn=()=>{spawned=child(1234567);return spawned;};
+    syncBuiltinESMExports();
+    const {Client}=await import(${JSON.stringify(new URL('file://' + (process.env.CAVIAR_NODE_PACKAGE || new URL('..', import.meta.url).pathname) + '/lib/index.js').href)});
+    process.once=originalOnce;
+    assert.equal(exits.length,1,'expected exactly the library exit cleanup');
+    for(const pid of [undefined,0,-1,NaN]) {
+      for(const mode of ['stop','deadline','close']) {
+        const client=new Client(new Uint8Array(32));client.child=child(pid);
+        if(mode==='close') await client.close();else {client.stop(mode==='deadline'?'deadline':'artifact');await client.reaping;}
+        assert.equal(signals,0,'invalid-PID cleanup tried to signal');
+        await client.close();
+      }
+    }
+    // Put a fake initially positive PID in the exit registry, then invalidate it
+    // before simulating the exit callback. kill() is a pure spy: never an OS signal.
+    const client=new Client(new Uint8Array(32),{timeout:2});
+    const outcome=client.string('ordinary').then(()=> 'unexpected',error=>error.code);
+    const until=performance.now()+1000;
+    while(!spawned && performance.now()<until) await new Promise(resolve=>setTimeout(resolve,1));
+    assert(spawned,'fake spawn not reached');spawned.pid=undefined;
+    exits[0]();assert.equal(signals,0,'exit cleanup tried an invalid-PID signal');
+    spawned.emit('error',new Error('synthetic spawn failure'));
+    assert.equal(await outcome,'artifact');await client.close();
+    exits[0]();assert.equal(signals,0);
+  `;
+  const host=spawn(process.execPath,['--input-type=module','-e',script],{stdio:['ignore','ignore','ignore']});
+  const timer=setTimeout(()=>killHost(host),5000);
+  try {const code=await new Promise((resolve,reject)=>{host.once('error',reject);host.once('exit',resolve);});assert.equal(code,0);}
+  finally {clearTimeout(timer);killHost(host);}
+});
+
+test('append helper never signals an unspawned handle (deterministic)', async () => {
+  const {Worker}=await import('node:worker_threads');
+  const code=`
+    const {parentPort,workerData}=require('node:worker_threads');
+    const cp=require('node:child_process'),{EventEmitter}=require('node:events');
+    cp.spawn=()=>{
+      const child=new EventEmitter();child.pid=undefined;child.stdin=null;child.stdout=null;
+      child.kill=()=>{parentPort.postMessage({kind:'unsafe_signal'});return true;};
+      child.unref=()=>{};return child;
+    };
+    require('node:module').syncBuiltinESMExports();
+    import(workerData.module).catch(()=>process.exitCode=1);
+  `;
+  const helper=new Worker(code,{eval:true,workerData:{directory:'/tmp/caviar-no-signal-probe',
+    module:new URL('file://'+dir+'/lib/incident_sink.js').href},env:{}});
+  let unsafe=0,failed=0;
+  const cutoff=setTimeout(()=>void helper.terminate(),3000);
+  try {
+    const done=new Promise((resolve,reject)=>{
+      helper.on('error',reject);
+      helper.on('message',message=>{
+        if(message.kind==='unsafe_signal')unsafe++;
+        if(message.kind==='failed'){failed++;helper.postMessage({kind:'close'});}
+      });
+      helper.once('exit',resolve);
+    });
+    helper.postMessage({kind:'event',id:'12345678-1234-4123-8123-123456789012',data:new Uint8Array([123,125,10])});
+    assert.equal(await done,0);assert.equal(failed,1);assert.equal(unsafe,0);
+  } finally {clearTimeout(cutoff);await helper.terminate();}
+});
+
+test('an unclosed offline incident writer permits natural host exit', async () => {
+  mkdirSync('tmp/ts',{recursive:true});
+  const scratch=process.cwd()+'/'+mkdtempSync('tmp/ts/exit-sink-');
+  try {
+    const script=`
+      const {IncidentWriter}=await import(${JSON.stringify(pathToFileURL(dir+'/lib/index.js').href)});
+      const writer=new IncidentWriter({consumer:'test',instance:'exit',trustDomain:'scratch',directory:${JSON.stringify(scratch+'/sink')}});
+      writer.emit({kind:'redaction_failed',priority:1,code:'unavailable'});
+    `;
+    const host=spawn(process.execPath,['--input-type=module','-e',script],{stdio:['ignore','ignore','ignore']});
+    const timeout=setTimeout(()=>killHost(host),1000);
+    const exit=await new Promise(resolve=>host.once('close',resolve));clearTimeout(timeout);
+    assert.equal(exit,0);
+  } finally {rmSync(scratch,{recursive:true,force:true});}
+});

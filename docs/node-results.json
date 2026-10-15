@@ -1,47 +1,51 @@
 {
   "package_name": "@superbiche-private/caviar",
-  "artifact_file": "superbiche-private-caviar-0.4.0.tgz",
-  "version": "0.4.0",
-  "worker_release": "0.4.0",
+  "artifact_file": "superbiche-private-caviar-0.4.2-rc.2.tgz",
+  "version": "0.4.2-rc.2",
+  "worker_release": "0.4.2",
   "node": "v24.18.1",
-  "artifact_sha256": "ce13182396429fea0694e9b4dc807cd29145fe4b967ee9a7f451a23e4b22a182",
-  "worker_sha256": "71b7460862cf19a7e6e58c1c373f9463d9bc91048535a6edd4d354093ff5b378",
-  "manifest_sha256": "806ca5510388ed836066306983f951375a041cd0d7a011d4a2b038a0aa195d07",
+  "artifact_sha256": "2e72b84cf358690c5893f6145edad723f5df3f4d74d5f606fe11288578b2df18",
+  "worker_sha256": "88417ab4909ad319cea552556054c2ab3466fc5b1ccf86403c09ef3c39db52c5",
+  "manifest_sha256": "a243a5f9e646b02aefaf0810f7a07180ef0f398589de5638e229aa95d9d7f369",
   "members": {
-    "package.json": "9685166b64c7f36966c046c885738d15fc2d0132ce66a453fda32dca8de374aa",
-    "README.md": "7f2072581740f8528ffb7b204bef0f7a4c9369f9b833809601eaecfa32d0e02c",
+    "package.json": "31f64f8ed4708714b3e2a7293d6ff1c77fef3951d1a673d71c5af70ec4f210d3",
+    "README.md": "14fd01efcf10bad9b571116c9bcf05e3a4c8ac56bb62aebeaadfff05d58be68c",
     "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
-    "THIRD-PARTY-NOTICES.md": "76d581795658a5d6752d1a1d0987891b7334363fe3df96b37ab65e9ca9728360",
-    "lib/index.js": "e829cdf72485458aad9c965cbc6cc2ac6fde70fbb6a48cc393db9eab8f6cd29e",
-    "lib/index.d.ts": "cd9b10ddb0bc1129620454c1db91105b5862d986224d58218d1bf4c47cccba04",
-    "src/index.ts": "0ee10b0ea3d6df62cdb6ee6439c0d6201b0f8e0f1d34843731b3d356518cd1dd",
-    "_bin/caviar-redact-worker": "71b7460862cf19a7e6e58c1c373f9463d9bc91048535a6edd4d354093ff5b378",
-    "_bin/manifest.json": "806ca5510388ed836066306983f951375a041cd0d7a011d4a2b038a0aa195d07"
+    "THIRD-PARTY-NOTICES.md": "6a86e5014e4eb523ab83d2a7051b563f295b53f489bedc5d1523b8e67ef4d623",
+    "lib/index.js": "573b9498894a4c5e631a202f3a8a8155e597fd36011ed0553ec2fb92fb203682",
+    "lib/index.d.ts": "3aee3a6518dbae45f5e5bb183dd8409df9057c805b5e3a5bf8e3bdd691b4d769",
+    "src/index.ts": "c1c20c153657012ad30c10c63318156df45d6c2cc075d27bafe3e73412275a4f",
+    "src/incident_sink.ts": "3e76984d318d10d2c694092b7f57f6a0ed17497de488433d9578fc04fe3cbe38",
+    "lib/incident_sink.js": "1f50e3428dc47e3fcd75dafb8a7183ebc19d8cb9f369f677bd572043cee277c4",
+    "_bin/caviar-redact-worker": "88417ab4909ad319cea552556054c2ab3466fc5b1ccf86403c09ef3c39db52c5",
+    "_bin/manifest.json": "a243a5f9e646b02aefaf0810f7a07180ef0f398589de5638e229aa95d9d7f369"
   },
   "qualification": {
     "corpus": {
       "path": "docs/node-corpus.json",
-      "sha256": "f49e003b5d43e86ad86bde06f58e6d1dd0d63c4ce2148f2cbe9e72264d83d883"
+      "sha256": "4b5b3a9cb9fa2f184008e2f0ab2ec68218cf2e5bd1cd32090a69218656b19acc"
     },
     "differential": {
       "path": "docs/node-differential.json",
-      "sha256": "8f8e7cf037c90864d7c034f18a28b41a9179b191624dadf3f1e8dc679ed6140d"
+      "sha256": "a5b15d1affc09bba160e1501288a499a6238d6f81b5718b44530819ad59e4e63"
     }
   },
   "test_hashes": {
-    "node/test/client.test.mjs": "7904c8fc24a22c651c25a2f0273abdac08a3cbddea9b6f5bd1e524cb6b3bb92f",
-    "node/test/types.ts": "65f24a79f2da6a0b77c76eba8c9e8630aade5270a9fcd5ea8cbb44e8b4e183fe",
-    "scripts/test_node.py": "1c296798ddc61ab0fb0e1277ea263864751ba542e296397c364be692be369219",
-    "scripts/test_emit_node.mjs": "c5fe1535ca41f48d6e00122f6d8a33ea57f0d73fcc588459bd4bfe1e26affc95"
+    "node/test/client.test.mjs": "f33107925fa17b49a64182dc5c5ace41642de8af1d7d0b2345dcd3c1adc83aca",
+    "node/test/types.ts": "be867f2ad19983ae64bc1ffd02f62ed56c366115dccd0e604a376462d3c83010",
+    "scripts/test_node.py": "587d6b7a1e6d7b6d5a8055fd942d4b9a52e890a599767ff728976ab5631c2b74",
+    "scripts/test_emit_node.mjs": "c5fe1535ca41f48d6e00122f6d8a33ea57f0d73fcc588459bd4bfe1e26affc95",
+    "node/test/socket.mjs": "c599d11dcc1abe6648412dae9a4df280e921589d820f6ae56854518791ef0ae2",
+    "node/test/incidents.mjs": "333e58b806bf1759e0cb35ef40e1440afc964685680c0d1904b740ff58dbf9c4"
   },
   "lifecycle": {
     "exit": 0,
     "package_path": "tmp/delivery-work/installed/node/node_modules/@superbiche-private/caviar",
-    "artifact_sha256": "ce13182396429fea0694e9b4dc807cd29145fe4b967ee9a7f451a23e4b22a182"
+    "artifact_sha256": "2e72b84cf358690c5893f6145edad723f5df3f4d74d5f606fe11288578b2df18"
   },
   "types": {
     "exit": 0,
     "package_path": "tmp/delivery-work/installed/node/node_modules/@superbiche-private/caviar",
-    "artifact_sha256": "ce13182396429fea0694e9b4dc807cd29145fe4b967ee9a7f451a23e4b22a182"
+    "artifact_sha256": "2e72b84cf358690c5893f6145edad723f5df3f4d74d5f606fe11288578b2df18"
   }
 }

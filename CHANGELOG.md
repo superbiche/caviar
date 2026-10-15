@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2 (unreleased)
+
+- Add a socket-activated, supervised native service and keyless Python/Node/Go clients.
+- Continue original consumer content on failure and emit metadata-only CloudEvents locally.
+- Bind full-1 profile identity and full HMAC observations to actually applied redactions.
+- Harden existing key-file loading and fixture Git-index isolation at their next-core-touch trigger.
+
 ## Unreleased
 
 - Add the private Node/TypeScript Client and bounded Pool over the existing native worker, with installed corpus/P4/differential qualification.

@@ -1,0 +1,63 @@
+{
+  "schema": "caviar-rule-profiles/1",
+  "profiles": {
+    "full-1": {
+      "name": "full-1",
+      "rules": "redact-v7",
+      "ordered_rules": [
+        "pem-block",
+        "jwt",
+        "aws-access-key",
+        "openai-key",
+        "github-token",
+        "github-fine-grained-pat",
+        "gitlab-token",
+        "liaison-letterbox-token",
+        "slack-token",
+        "google-api-key",
+        "stripe-key",
+        "huggingface-token",
+        "npm-token",
+        "pypi-token",
+        "tailscale-key",
+        "age-secret-key",
+        "grafana-token",
+        "signed-url-param",
+        "bearer-header",
+        "header-credential",
+        "json-secret-field",
+        "json-schema-default",
+        "json-secret-object",
+        "url-credentials",
+        "cli-flag-secret",
+        "mysql-p-flag",
+        "env-secret-assignment",
+        "bare-bearer-token"
+      ],
+      "source": "520dde05f157c5ac288a71c0571ffe3080c5a50b"
+    },
+    "fast-1": {
+      "name": "fast-1",
+      "rules": "redact-v7",
+      "ordered_rules": [
+        "aws-access-key",
+        "openai-key",
+        "github-token",
+        "github-fine-grained-pat",
+        "gitlab-token",
+        "liaison-letterbox-token",
+        "slack-token",
+        "google-api-key",
+        "stripe-key",
+        "huggingface-token",
+        "npm-token",
+        "pypi-token",
+        "tailscale-key",
+        "age-secret-key",
+        "grafana-token",
+        "env-secret-assignment"
+      ],
+      "source": "520dde05f157c5ac288a71c0571ffe3080c5a50b"
+    }
+  }
+}

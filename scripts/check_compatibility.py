@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Michel Tomas
 """Require complete, artifact-bound installed qualification for all three minors."""
+from binding_artifacts import FILES
 import hashlib
 import json
 from pathlib import Path
@@ -33,7 +34,8 @@ def verify():
             assert hashlib.sha256(data).hexdigest() == files[kind]['sha256']
             evidence = json.loads(data)
             assert evidence['python'].startswith(minor + '.')
-            assert 'tmp/delivery-work/installed/' in evidence['binding_path']
+            assert Path(evidence['binding_path']).parts[:3] == ('tmp', 'delivery-work', 'installed') and not Path(evidence['binding_path']).is_absolute() and '..' not in Path(evidence['binding_path']).parts
+            assert set(evidence['artifact_hashes']) == set(FILES)
             assert evidence['identity'] == {'protocol': 1, 'release': release, 'rules': pins['rules'],
                                              'source': pins['source'], 'corpus': pins['corpus_sha256']}
             assert evidence['reference_sha256'] == pins['reference_sha256']

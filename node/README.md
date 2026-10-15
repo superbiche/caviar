@@ -1,18 +1,20 @@
 # Caviar for Node and TypeScript
 
-The local `@superbiche-private/caviar` 0.4.0 package supports Node >=24 on Linux/x64,
+0.4.2 is source preparation; final installed qualification and review are pending.
+
+The local `@superbiche-private/caviar` 0.4.2 (unreleased) package supports Node >=24 on Linux/x64,
 qualified on Node 24.18.1. It embeds exactly the static worker and manifest
-from the qualified Python 0.4.0 wheel, uses no runtime npm dependencies, and
+from the qualified Python 0.4.2 (unreleased) wheel, uses no runtime npm dependencies, and
 implements the same [framed protocol](../docs/PROTOCOL.md). No rule port or
 fallback redactor is included. Public npm publication is not part of this slice.
 
 ```ts
 import { Client, Pool, CaviarError } from '@superbiche-private/caviar';
-// key is owned and supplied by this consumer, never a shared fleet HMAC key.
+// The consumer supplies its trust-domain key; approved machines in that domain share it.
 const client = new Client(key, { timeout: 5 });
 try {
   const [result, hits] = await client.string(text);
-  // Persist only a successful result. Abort persistence/export on any error.
+  // Low-level errors must preserve original content and emit a metadata-only incident.
 } finally {
   await client.close();
 }
@@ -68,7 +70,33 @@ License: AGPL-3.0-only. Go runtime notices are included in the artifact.
 runtime dependency. `decodeJson` is a declared @internal protocol tooling hook;
 consumer APIs are Client, Pool and CaviarError.
 
-The npm version is independent of `workerRelease: "0.4.0"` in package metadata.
+The npm version is independent of `workerRelease: "0.4.2 (unreleased)"` in package metadata.
 The bundled worker and wire ready identity remain pinned to the qualified
-0.4.0 manifest. Stable consumer adoption requires installed qualification and
+0.4.2 (unreleased) manifest. Stable consumer adoption requires installed qualification and
 the promotion delta review.
+
+
+## Keyless socket API (unreleased)
+
+`Client.fromSocket(path?, {timeout: 8})` and `Pool.fromSocket(path?, size,
+{acquireTimeout: .25, timeout: 8})` connect to the same-UID service. Neither owns
+workers or receives a key. `string`, `value` and `health` take `{deadline}` as
+an absolute performance.now() timestamp in milliseconds. Pool acquisition and
+handshake consume that cutoff; health is capped at 3 s, other calls at 8 s.
+Idle sockets are unref'd; active calls keep the event loop alive. close() only
+disconnects this client, never the service. No request is replayed.
+
+`await client.filterOrOriginal(input, {writer, storeSource, subject, deadline})`
+returns `{content,status,hits,error,incidents}`. An error returns the exact original
+object, with status unprocessed, and attempts a metadata-only incident. It does
+not block consumer flow. `IncidentWriter` writes keyless local CloudEvents even
+when the service is down; its queued receipt is not durability or acknowledgement.
+Configure metadata with names/opaque IDs only, never payloads or excerpts.
+
+`expectedIdentity()`, `serverBinary()` and `maxValueBytes()` expose the packaged
+identity, hash-verified harness executable and envelope-adjusted JSON size.
+Socket endpoint ancestry is checked for symlinks and private same-UID modes;
+the service verifies SO_PEERCRED. Standard Node net has no public SO_PEERCRED
+client API; Node relies on that private owned endpoint (same-UID compromise is
+the declared residual). Python and Go additionally verify the server peer UID.
+This source API/local tarball is not an npm publication or consumer adoption.

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Michel Tomas
 """Compare one installed interpreter to the streamed canonical 3.14 oracle."""
+from binding_artifacts import FILES
 import argparse
 import hashlib
 import importlib.metadata
@@ -44,10 +45,10 @@ def run(args):
     assert importlib.metadata.version('caviar-redact') == identity['release'] == release
     wheel = ROOT / ('dist/caviar_redact-' + release + '-py3-none-linux_x86_64.whl')
     result = {'identity': identity, 'artifact_hashes': {n: digest(package / n) for n in
-              ('__init__.py', 'client.py', 'pool.py', '_bin/caviar-redact-worker', '_bin/manifest.json')},
+              FILES},
               'wheel_sha256': digest(wheel), 'reference_sha256': pins['reference_sha256'],
               'oracle': meta, 'python': platform.python_version(), 'platform': platform.platform(),
-              'binding_path': str(package), 'samples_per_row': 30, 'warmups': 1,
+              'binding_path': str(package.relative_to(ROOT)), 'samples_per_row': 30, 'warmups': 1,
               'cases': 0, 'mismatches': [], 'p4_rows': [], 'load_before': list(os.getloadavg())}
     clients = {False: Client(None, allow_plain=True), True: Client(bytes(range(32)))}
     labels = set()

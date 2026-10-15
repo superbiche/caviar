@@ -11,12 +11,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare():
     pins = json.loads((ROOT / 'docs/UPSTREAM.json').read_text())
-    for name, output, pin in [('corpus', 'redact-v7-corpus.jsonl', 'corpus_sha256'),
-                              ('reference', 'redact-v7-reference.py', 'reference_sha256')]:
-        artifact = ROOT / f'fixtures/redact-v7.{name}.b85'
-        metadata = json.loads((ROOT / f'fixtures/redact-v7.{name}.manifest.json').read_text())
+    inputs = [('redact-v7.corpus', 'redact-v7-corpus.jsonl', pins['corpus_sha256']),
+              ('redact-v7.reference', 'redact-v7-reference.py', pins['reference_sha256']),
+              ('profile-uri', 'profile-uri.txt', None)]
+    for name, output, published_pin in inputs:
+        artifact = ROOT / f'fixtures/{name}.b85'
+        metadata = json.loads((ROOT / f'fixtures/{name}.manifest.json').read_text())
         raw = verify(artifact, metadata)
-        if metadata['decoded_sha256'] != pins[pin]:
+        if published_pin is not None and metadata['decoded_sha256'] != published_pin:
             raise ValueError('published input pin mismatch')
         destination = ROOT / 'tmp/fixtures' / output
         for parent in (ROOT / 'tmp', ROOT / 'tmp/fixtures'):
@@ -27,7 +29,7 @@ def prepare():
                 raise ValueError('existing materialized input mismatch')
         else:
             materialize(ROOT, artifact, metadata, destination)
-    print('Pinned corpus and reference materialized; no input values printed')
+    print('Verified fixtures materialized; no input values printed')
 
 if __name__ == '__main__':
     prepare()

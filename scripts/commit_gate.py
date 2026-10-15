@@ -82,7 +82,7 @@ for label, command in commands:
             raise SystemExit("Node lifecycle/declaration gate failed; private log under tmp/delivery-work")
     receipts[label] = "PASS"
     print(label + ": PASS", flush=True)
-assert not subprocess.check_output(["gofmt", "-l", "cmd", "internal", "redact"], cwd=candidate), "Go format drift"
+assert not subprocess.check_output(["gofmt", "-l", "cmd", "internal", "redact", "egress"], cwd=candidate), "Go format drift"
 receipts["go_format"] = "PASS"
 # The exact candidate's installed qualification is retained and bound to the
 # client/core artifact; this gate checks the sealed evidence, not a bypass.

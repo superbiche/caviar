@@ -71,6 +71,28 @@ if __name__ == '__main__':
 class PreparedFixtureReuseTests(unittest.TestCase):
     setUp = FixtureTests.setUp
     tearDown = FixtureTests.tearDown
+
+    def test_supplementary_fixture_materialization_and_tamper_refusal(self):
+        from scripts import prepare
+        (self.root / 'docs').mkdir()
+        (self.root / 'fixtures').mkdir()
+        (self.root / 'docs/UPSTREAM.json').write_text(json.dumps({
+            'corpus_sha256': f.digest(self.raw), 'reference_sha256': f.digest(self.raw)}))
+        for name in ('redact-v7.corpus', 'redact-v7.reference', 'profile-uri'):
+            (self.root / f'fixtures/{name}.b85').write_bytes(self.encoded)
+            (self.root / f'fixtures/{name}.manifest.json').write_text(json.dumps(self.metadata))
+        with mock.patch.object(prepare, 'ROOT', self.root):
+            prepare.prepare()
+            output = self.root / 'tmp/fixtures/profile-uri.txt'
+            self.assertEqual(output.read_bytes(), self.raw)
+            output.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'existing materialized input mismatch'):
+                prepare.prepare()
+            output.write_bytes(self.raw)
+            (self.root / 'fixtures/profile-uri.b85').write_bytes(self.encoded + b'\n')
+            with self.assertRaisesRegex(ValueError, 'encoded fixture hash'):
+                prepare.prepare()
+
     def test_reuse_refuses_parent_symlink(self):
         from scripts import prepare
         (self.root / 'docs').mkdir()

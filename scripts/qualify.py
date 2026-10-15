@@ -3,6 +3,7 @@
 # Copyright (C) 2026 Michel Tomas
 
 """Installed-binding oracle and P4 gate; evidence contains metadata only."""
+from binding_artifacts import FILES
 import argparse
 import gzip
 import hashlib
@@ -52,13 +53,13 @@ def run(args):
     references = {False: module.Redactor(), True: module.Redactor(key=key)}
     clients = {False: Client(None, allow_plain=True), True: Client(key)}
     artifacts = {name: hashlib.sha256((package_dir / name).read_bytes()).hexdigest()
-                 for name in ("__init__.py", "client.py", "pool.py", "_bin/caviar-redact-worker", "_bin/manifest.json")}
+                 for name in FILES}
     wheel = ROOT / "dist" / ("caviar_redact-" + identity["release"] + "-py3-none-linux_x86_64.whl")
     result = {"artifact_hashes": artifacts,
               "wheel_sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
               "identity": identity, "reference_sha256": provenance["reference_sha256"],
               "python": platform.python_version(), "platform": platform.platform(),
-              "binding_path": str(Path(sys.modules["caviar_redact"].__file__).resolve()),
+              "binding_path": str(package_dir.relative_to(ROOT)),
               "samples_per_row": args.samples, "warmups": 1, "cases": 0,
               "mismatches": [], "p4_rows": [], "load_before": list(os.getloadavg())}
     try:

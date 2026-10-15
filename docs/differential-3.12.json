@@ -1,19 +1,25 @@
 {
   "identity": {
     "protocol": 1,
-    "release": "0.4.0",
+    "release": "0.4.2",
     "rules": "redact-v7",
-    "source": "ba4ce5b2b7ae1fcb2b39f5c0f9aec13358c05eb7",
+    "source": "520dde05f157c5ac288a71c0571ffe3080c5a50b",
     "corpus": "d17eb1da7ef35fb4c10a9021357576c66443da897a43cef3fc3a58d18d962e67"
   },
   "artifact_hashes": {
-    "__init__.py": "2bb022ec5236783e74752877b73e5439463fc5c2d762c4c39294741f404af495",
-    "client.py": "c6ae51ddd2feaab668a97eda1fcdfedb219656bbfd9b7df602543d09975c84fe",
-    "pool.py": "0577483a4f1ee2e96b060ab026bfae8ed769eb6872ca685560ab39a09238688b",
-    "_bin/caviar-redact-worker": "71b7460862cf19a7e6e58c1c373f9463d9bc91048535a6edd4d354093ff5b378",
-    "_bin/manifest.json": "806ca5510388ed836066306983f951375a041cd0d7a011d4a2b038a0aa195d07"
+    "__init__.py": "396a1afcd6b4cf4e3fab3d891d7dc98d220ef7b5c7fb52c725abde44bad3b0ae",
+    "client.py": "03e0540617931c27d95a321bbe37e5689baeeebd0444fd05c460c00fb523fed7",
+    "pool.py": "ec7d1f680cfbc867d184fa77eb9c6f9ce022952fbbe9809c5cdde57752e9eb58",
+    "socket_client.py": "4a048c8d10678868fa154ec7bdf7232d5e43d0b414c0a43c5cb19e38c6842085",
+    "socket_pool.py": "279eb2c75f58204801a36ed91608defb0053904015faf7364b1d795738bd38fc",
+    "incidents.py": "08df8263f35af8cd1b000bd951e2f32ef5bbce02b5c625892b08d3e3dea5342a",
+    "spool.py": "99e087b780be84158eed5108bc056b5185a79c304af590bb0772be90a1207713",
+    "policy.py": "09d1b0a2fb44fd5b8453d2cd51b8a4f7981474b649a6e3100f2f66aaa4bac053",
+    "testing.py": "a54ce144659ddfb9d8934917df3b053101b9494106ddacc08a2396c08d1a324a",
+    "_bin/caviar-redact-worker": "88417ab4909ad319cea552556054c2ab3466fc5b1ccf86403c09ef3c39db52c5",
+    "_bin/manifest.json": "a243a5f9e646b02aefaf0810f7a07180ef0f398589de5638e229aa95d9d7f369"
   },
-  "wheel_sha256": "c2b4940cce8e6197a3335ab230fcfe589737bdca12d79fdaa3c1be04a6e00fea",
+  "wheel_sha256": "508b65e5369ef928b0284db91ae94ea2397abdaed3f5dd1f0c1593a71a4cc9ec",
   "reference_sha256": "912dde200e9348bf6f548e99760e8c2a9f245ae0b17baa180663f50a0c82f507",
   "oracle": {
     "kind": "differential",
@@ -27,22 +33,22 @@
     "sha256": "b3a9b3e963a8b1f9ca1a1a462aaeafc9cca2a666e0f2a534959caf73c54d9728"
   },
   "python": "3.12.15",
-  "platform": "Linux-7.2.9-200.fc44.x86_64-x86_64-with-glibc2.43",
-  "binding_path": "tmp/delivery-work/installed/compat-040/caviar_redact",
+  "platform": "Linux-7.2.10-200.fc44.x86_64-x86_64-with-glibc2.43",
+  "binding_path": "tmp/delivery-work/installed/serve042-a21/caviar_redact",
   "samples_per_row": 30,
   "warmups": 1,
   "cases": 10000,
   "mismatches": [],
   "p4_rows": [],
   "load_before": [
-    12.0791015625,
-    12.21435546875,
-    12.32275390625
+    2.6240234375,
+    2.87060546875,
+    2.81689453125
   ],
   "load_after": [
-    11.83935546875,
-    12.1572265625,
-    12.302734375
+    2.57373046875,
+    2.85595703125,
+    2.8125
   ],
   "worst_ratio": null,
   "p4_over_budget": [],

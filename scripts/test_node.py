@@ -31,6 +31,7 @@ def run(installed=False):
     env=dict(os.environ,CAVIAR_NODE_PACKAGE=str(package))
     bounded(['node','--test','scripts/test_emit_node.mjs'],env)
     bounded(['node','--test','node/test/client.test.mjs'],env)
+    bounded(['node','node/test/incidents.mjs'],env)
     fixture=ROOT/'node/test/types.ts'
     if installed:
         fixture=ROOT/'tmp/ts/types-installed.mts'
@@ -42,7 +43,7 @@ def run(installed=False):
         artifact=build()
         payload={'scope':'installed','node':node,'compiler':compiler,'package_path':str(package.relative_to(ROOT)),
                  'artifact_sha256':artifact['artifact_sha256'],'lifecycle_exit':0,'types_exit':0,
-                 'test_hashes':{n:hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in ('node/test/client.test.mjs','node/test/types.ts','scripts/test_node.py','scripts/test_emit_node.mjs')}}
+                 'test_hashes':{n:hashlib.sha256((ROOT/n).read_bytes()).hexdigest() for n in ('node/test/client.test.mjs','node/test/types.ts','scripts/test_node.py','scripts/test_emit_node.mjs', 'node/test/socket.mjs', 'node/test/incidents.mjs')}}
         (ROOT/'tmp/ts/installed-unit.json').write_text(json.dumps(payload,indent=2)+'\n')
     print(('Installed' if installed else 'Source')+' Node lifecycle and public declarations: PASS'+('' if installed else ' (not installed qualification)'))
 if __name__=='__main__':

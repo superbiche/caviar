@@ -20,7 +20,7 @@ if(meta.generator_sha256!==sha(readFileSync('scripts/campaign_inputs.py')))throw
 const identity=JSON.parse(readFileSync(packageDir+'/_bin/manifest.json')).identity;
 const packageMeta=JSON.parse(readFileSync(packageDir+'/package.json'));
 if(packageMeta.name!=='@superbiche-private/caviar'||packageMeta.workerRelease!==identity.release)throw new Error('worker release mismatch');
-const members=['package.json','README.md','LICENSE','THIRD-PARTY-NOTICES.md','src/index.ts','lib/index.js','lib/index.d.ts','_bin/caviar-redact-worker','_bin/manifest.json'];
+const members=['package.json','README.md','LICENSE','THIRD-PARTY-NOTICES.md','src/index.ts','src/incident_sink.ts','lib/incident_sink.js','lib/index.js','lib/index.d.ts','_bin/caviar-redact-worker','_bin/manifest.json'];
 const artifacts=Object.fromEntries(members.map(n=>[n,sha(readFileSync(packageDir+'/'+n))]));
 const clients=[new Client(null,{allowPlain:true}),new Client(Uint8Array.from({length:32},(_,i)=>i))];
 const result={node:process.version,package_name:packageMeta.name,package_version:packageMeta.version,worker_release:packageMeta.workerRelease,identity,artifact_hashes:artifacts,package_path:relative(process.cwd(),packageDir),qualification_generator_sha256:sha(readFileSync('scripts/qualify_node.mjs')),oracle:meta,comparisons:0,mismatches:[],samples_per_row:30,warmups:1,p4_rows:[],seed:meta.seed};

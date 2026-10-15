@@ -1,6 +1,6 @@
 {
-  "release": "0.4.0",
-  "wheel_sha256": "c2b4940cce8e6197a3335ab230fcfe589737bdca12d79fdaa3c1be04a6e00fea",
+  "release": "0.4.2",
+  "wheel_sha256": "508b65e5369ef928b0284db91ae94ea2397abdaed3f5dd1f0c1593a71a4cc9ec",
   "current_oracles": {
     "corpus": {
       "kind": "corpus",
@@ -29,61 +29,109 @@
     "3.12": {
       "qualification": {
         "path": "docs/qualification-3.12.json",
-        "sha256": "4d33482d01316e14762e22f5c26ab8fcd6d9a6f3ec9661ed4fb09fba597da40e"
+        "sha256": "2b1fef81e0de39fd06b5694e52823b5a0d75a17719a5a7ff02f4e2cb35c0cb9f"
       },
       "differential": {
         "path": "docs/differential-3.12.json",
-        "sha256": "312c97cb1710e039f943368960b1beb777c1ed675c70b64c8a730b53bdb2e396"
+        "sha256": "245d0e24d6953cb866456d6f8df31398adc5d4e6089b6eb857c544f25eebffaf"
       },
       "lifecycle": {
         "exit": 0,
-        "tests": 47,
-        "log_sha256": "2bfbfe9be18a35a1da90f6c6d76ac6b4df0cca87026ff1b9446bfaaa78d69a1b"
+        "command": [
+          "/usr/bin/python3.12",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "tests",
+          "-v"
+        ],
+        "log": "tmp/serve-implementation/installed-python-a21/lifecycle-3.12.log",
+        "log_sha256": "46a2bbc1ddc3bbdfa85c231bb4459af6ae159fda1b0bcd91474b7e121abc3cf2"
       },
       "ready_identity_mutant": {
         "exit": 1,
-        "only_ready_identity_guard_removed": true,
-        "scope": "single focused test"
+        "expected_failure": "CaviarError not raised",
+        "command": [
+          "/usr/bin/python3.12",
+          "-m",
+          "unittest",
+          "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
+          "-v"
+        ],
+        "log_sha256": "896b24aa38c9f143568e5dba28502a3ddda97e3968a075bcbce78cd2d03a2729"
       }
     },
     "3.13": {
       "qualification": {
         "path": "docs/qualification-3.13.json",
-        "sha256": "ec80473c15a0eebdd2e61c1a871f406860791bcdb6fc112fd4519a427d15de36"
+        "sha256": "20d8c43b7f7351fe8d6656cf1d82ef0a9b232098fb3f7040bd29c86dfb919750"
       },
       "differential": {
         "path": "docs/differential-3.13.json",
-        "sha256": "8981272dc3d895e43d3309dddc06a4d25fb2dca1395f5a405c6eaf372b9e94f2"
+        "sha256": "1ca0c8f3327e903de47c893748bbdfc7cd0e1ee59c96520eb7452e1e2b236dcf"
       },
       "lifecycle": {
         "exit": 0,
-        "tests": 47,
-        "log_sha256": "d3ce64cf9fae9b7ead0f9f84477a534e8590c9888c86ae0f81c251739a1f609e"
+        "command": [
+          "/usr/bin/python3.13",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "tests",
+          "-v"
+        ],
+        "log": "tmp/serve-implementation/installed-python-a21/lifecycle-3.13.log",
+        "log_sha256": "12e9d4ca7257269d4d778a296be8cd059c8bb60d4da126d002e1aa70b56d2376"
       },
       "ready_identity_mutant": {
         "exit": 1,
-        "only_ready_identity_guard_removed": true,
-        "scope": "single focused test"
+        "expected_failure": "CaviarError not raised",
+        "command": [
+          "/usr/bin/python3.13",
+          "-m",
+          "unittest",
+          "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
+          "-v"
+        ],
+        "log_sha256": "1a6cd6cef40d268c6dc56f56474d6ac4535cdd653b7f6eda511f66bdb874a493"
       }
     },
     "3.14": {
       "qualification": {
         "path": "docs/qualification-3.14.json",
-        "sha256": "da9e5bfa813dda267d129aedee97a068ee9fd03790165b756c772bba3675daff"
+        "sha256": "f681297c4829e5ada6b2c25573f76628ba4850203af6ba358dedc9412f3eaee3"
       },
       "differential": {
         "path": "docs/differential-3.14.json",
-        "sha256": "b032fce580e94d07639692e8e40c6e2beab78ccae692803a1e44090a03f72ee0"
+        "sha256": "ab2b4022897e80e866245264ddce4706a0f5952f2d7de2f01b4e004fd9869f5d"
       },
       "lifecycle": {
         "exit": 0,
-        "tests": 47,
-        "log_sha256": "43ec5cdbee30f7dfaa4c29870888745aa189cb4246920e9c858a1e135a4b33b1"
+        "command": [
+          "/usr/bin/python3.14",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "tests",
+          "-v"
+        ],
+        "log": "tmp/serve-implementation/installed-python-a21/lifecycle-3.14.log",
+        "log_sha256": "06c5bd5bd7b2af0ac9bc09a4d82ca652ff1e95b37469290c6398a2ad89d9494c"
       },
       "ready_identity_mutant": {
         "exit": 1,
-        "only_ready_identity_guard_removed": true,
-        "scope": "single focused test"
+        "expected_failure": "CaviarError not raised",
+        "command": [
+          "/usr/bin/python3.14",
+          "-m",
+          "unittest",
+          "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
+          "-v"
+        ],
+        "log_sha256": "4004beb81c939ad50fd906911bc40d988556d2eaec0f5e9d55c273971d26d53e"
       }
     }
   }

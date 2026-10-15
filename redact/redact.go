@@ -50,7 +50,6 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,7 +90,7 @@ const (
 )
 
 // ErrDepth is the fail-closed nesting error (the contract's RedactDepthError):
-// callers must fail closed rather than write unredacted content.
+// callers retain the original, continue their flow and emit an incident on error.
 var ErrDepth = errors.New("redact: nesting deeper than 512")
 
 // Hit reports one rule's matches within a redacted document.
@@ -595,6 +594,9 @@ type span struct {
 // applySpans rewrites s with the spans that do not overlap an earlier one or
 // an owned marker span; the hit count is the number of spans ACTUALLY applied.
 func applySpans(s string, spans []span, o *owned) (string, map[string]int) {
+	return applySpansObserved(s, spans, o, nil)
+}
+func applySpansObserved(s string, spans []span, o *owned, onApplied func(span)) (string, map[string]int) {
 	sort.SliceStable(spans, func(i, j int) bool {
 		if spans[i].a != spans[j].a {
 			return spans[i].a < spans[j].a
@@ -620,6 +622,9 @@ func applySpans(s string, spans []span, o *owned) (string, map[string]int) {
 		out.WriteString(sp.rep)
 		last = sp.b
 		applied[sp.rule]++
+		if onApplied != nil {
+			onApplied(sp)
+		}
 	}
 	out.WriteString(s[last:])
 	return out.String(), applied
@@ -639,10 +644,12 @@ var noOwned = &owned{}
 // selects plain SHA-256 — correlation still works, tolerated only where the
 // document never leaves the trust domain.
 type Redactor struct {
-	hmacKey []byte
-	ipad    []byte // HMAC inner/outer padded key blocks, derived once (P4: ~3 µs per marker on the 30 000-marker seeds)
-	opad    []byte
-	table   []rule // built once per Redactor (the regexes are package-level)
+	fast         bool // explicit fast-1 subset; structural receiver rules are disabled
+	hmacKey      []byte
+	ipad         []byte // HMAC inner/outer padded key blocks, derived once (P4: ~3 µs per marker on the 30 000-marker seeds)
+	opad         []byte
+	observations *observations // per-operation state only in explicit findings API
+	table        []rule        // built once per Redactor (the regexes are package-level)
 }
 
 // New returns a Redactor. key may be nil (plain-hash fallback); a supplied key
@@ -671,27 +678,74 @@ func New(key []byte) *Redactor {
 	return r
 }
 
-// LoadOrCreateKey reads the local redaction key, creating it (32 random bytes,
-// mode 0600) on first use. The key is machine-local secret material: losing it
-// only breaks cross-event marker correlation, never data.
+// LoadOrCreateKey loads a private regular key file. It creates only a genuinely
+// absent path; unreadable, short, permissive or symlink keys are never replaced.
+// The service uses systemd credentials instead and never calls this helper.
 func LoadOrCreateKey(path string) ([]byte, error) {
-	if b, err := os.ReadFile(path); err == nil && len(b) >= MinKeyBytes {
-		return b, nil
+	load := func() ([]byte, error) {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+			return nil, errors.New("invalid redaction key file")
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		defer file.Close()
+		opened, err := file.Stat()
+		if err != nil || !os.SameFile(info, opened) {
+			return nil, errors.New("redaction key changed while opening")
+		}
+		key, err := io.ReadAll(io.LimitReader(file, 65537))
+		if err != nil || len(key) < MinKeyBytes || len(key) > 65536 {
+			clear(key)
+			return nil, errors.New("invalid redaction key")
+		}
+		return key, nil
 	}
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
+	key, err := load()
+	if err == nil || !errors.Is(err, os.ErrNotExist) {
+		return key, err
+	}
+	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	key = make([]byte, 32)
+	if _, err = rand.Read(key); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, key, 0o600); err != nil {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		clear(key)
+		return load()
+	}
+	if err != nil {
+		clear(key)
 		return nil, err
+	}
+	n, writeErr := file.Write(key)
+	if writeErr == nil && n != len(key) {
+		writeErr = io.ErrShortWrite
+	}
+	if writeErr == nil {
+		writeErr = file.Sync()
+	}
+	closeErr := file.Close()
+	if writeErr != nil {
+		clear(key)
+		return nil, writeErr
+	}
+	if closeErr != nil {
+		clear(key)
+		return nil, closeErr
 	}
 	return key, nil
 }
 
-func (r *Redactor) marker(ruleID, secret string) string {
+func (r *Redactor) digest(secret string) [32]byte {
 	var digest [sha256.Size]byte
 	if len(r.hmacKey) > 0 {
 		// HMAC-SHA256(key, secret) = H(opad || H(ipad || secret)); identical
@@ -706,7 +760,11 @@ func (r *Redactor) marker(ruleID, secret string) string {
 	} else {
 		digest = sha256.Sum256([]byte(secret))
 	}
-	return "[REDACTED:" + ruleID + ":" + hex.EncodeToString(digest[:4]) + "]"
+	return digest
+}
+
+func (r *Redactor) marker(ruleID, secret string) string {
+	return markerDigest(ruleID, r.digest(secret))
 }
 
 func (r *Redactor) eligible(value string, floor int) bool {
@@ -749,11 +807,11 @@ func (r *Redactor) pemApply(s string, counts map[string]int, _ *owned) (string, 
 		}
 		block := s[b[0]:end]
 		if !exempt(block) {
-			spans = append(spans, span{b[0], end, r.marker("pem-block", block), "pem-block"})
+			spans = append(spans, r.captureSpan(b[0], end, "pem-block", block))
 		}
 		pos = end
 	}
-	out, applied := applySpans(s, spans, noOwned)
+	out, applied := r.applySpans(s, spans, noOwned)
 	merge(counts, applied)
 	return out, nil
 }
@@ -783,12 +841,12 @@ func (r *Redactor) valueApply(ruleID string, floor int, bare *regexp.Regexp, sca
 			if r.eligible(cap.value, floor) && !o.overlaps(m[0], cap.ve) {
 				isBare := !strings.ContainsRune("\"'\\", rune(s[m[1]]))
 				if bareKept == nil || !isBare || !bareKept(s, m, cap.vs, cap.ve, cap.value) {
-					spans = append(spans, span{cap.vs, cap.ve, r.marker(ruleID, cap.value), ruleID})
+					spans = append(spans, r.captureSpan(cap.vs, cap.ve, ruleID, cap.value))
 				}
 			}
 			pos = max(cap.ve, m[1])
 		}
-		out, applied := applySpans(s, spans, o)
+		out, applied := r.applySpans(s, spans, o)
 		merge(counts, applied)
 		return out, nil
 	}
@@ -935,11 +993,11 @@ func (r *Redactor) mysqlApply(s string, counts map[string]int, o *owned) (string
 			continue
 		}
 		if r.eligible(cap.value, 1) && !o.overlaps(m[0], cap.ve) {
-			spans = append(spans, span{cap.vs, cap.ve, r.marker("mysql-p-flag", cap.value), "mysql-p-flag"})
+			spans = append(spans, r.captureSpan(cap.vs, cap.ve, "mysql-p-flag", cap.value))
 		}
 		pos = max(cap.ve, pend)
 	}
-	out, applied := applySpans(s, spans, o)
+	out, applied := r.applySpans(s, spans, o)
 	merge(counts, applied)
 	return out, nil
 }
@@ -983,11 +1041,11 @@ func (r *Redactor) urlCredentialsApply(s string, counts map[string]int, o *owned
 		pe := pm[0]
 		secret := s[ps:pe]
 		if !exempt(secret) && !marked(secret) && !o.overlaps(start, pm[1]) {
-			spans = append(spans, span{ps, pe, r.marker("url-credentials", secret), "url-credentials"})
+			spans = append(spans, r.captureSpan(ps, pe, "url-credentials", secret))
 		}
 		pos = pm[1]
 	}
-	out, applied := applySpans(s, spans, o)
+	out, applied := r.applySpans(s, spans, o)
 	merge(counts, applied)
 	return out, nil
 }
@@ -1006,7 +1064,7 @@ func (r *Redactor) jwtApply(s string, counts map[string]int, _ *owned) (string, 
 		if m := sc.try(c); m != nil {
 			whole := s[m[0]:m[1]]
 			if !exempt(whole) {
-				spans = append(spans, span{m[0], m[1], r.marker("jwt", whole), "jwt"})
+				spans = append(spans, r.captureSpan(m[0], m[1], "jwt", whole))
 			}
 			pos = m[1]
 			continue
@@ -1018,7 +1076,7 @@ func (r *Redactor) jwtApply(s string, counts map[string]int, _ *owned) (string, 
 			pos = c + 1
 		}
 	}
-	out, applied := applySpans(s, spans, noOwned)
+	out, applied := r.applySpans(s, spans, noOwned)
 	merge(counts, applied)
 	return out, nil
 }
@@ -1045,7 +1103,7 @@ func (r *Redactor) jsonSecretFieldApply(s string, counts map[string]int, o *owne
 				continue
 			}
 			if r.eligible(cap.value, Floor) && !o.overlaps(m[0], cap.ve) {
-				spans = append(spans, span{cap.vs, cap.ve, r.marker("json-secret-field", cap.value), "json-secret-field"})
+				spans = append(spans, r.captureSpan(cap.vs, cap.ve, "json-secret-field", cap.value))
 			}
 			pos = max(cap.ve, m[1])
 			continue
@@ -1053,13 +1111,24 @@ func (r *Redactor) jsonSecretFieldApply(s string, counts map[string]int, o *owne
 		if nm := matchAt(numberRe, s, m[1]); nm != nil && nm[1]-nm[0] >= Floor && !o.overlaps(m[0], nm[1]) {
 			q := strings.Repeat(`\`, depth) + `"` // the key's escape depth, so the text stays JSON at that depth
 			num := s[nm[0]:nm[1]]
-			spans = append(spans, span{nm[0], nm[1], q + r.marker("json-secret-field", num) + q, "json-secret-field"})
+			sp := r.captureSpan(nm[0], nm[1], "json-secret-field", num)
+			if r.observations != nil {
+				fingerprint := r.observations.pending[sp]
+				delete(r.observations.pending, sp)
+				sp.rep = q + sp.rep + q
+				if fingerprint != "" {
+					r.observations.pending[sp] = fingerprint
+				}
+			} else {
+				sp.rep = q + sp.rep + q
+			}
+			spans = append(spans, sp)
 			pos = nm[1]
 			continue
 		}
 		pos = m[1]
 	}
-	out, applied := applySpans(s, spans, o)
+	out, applied := r.applySpans(s, spans, o)
 	merge(counts, applied)
 	return out, nil
 }
@@ -1099,7 +1168,7 @@ func (r *Redactor) jsonSchemaDefaultApply(s string, counts map[string]int, o *ow
 		openEnds = append(openEnds, end)
 		pos = m[1] // continue INSIDE the object: nested secret-named properties are located too
 	}
-	out, applied := applySpans(s, st.spans, o)
+	out, applied := r.applySpans(s, st.spans, o)
 	merge(counts, applied)
 	return out, nil
 }
@@ -1151,7 +1220,7 @@ func (st *p2state) collectSchemaSpans(pos, n int) int {
 				return len(s)
 			}
 			if st.r.eligible(cap.value, Floor) {
-				st.spans = append(st.spans, span{cap.vs, cap.ve, st.r.marker("json-schema-default", cap.value), "json-schema-default"})
+				st.spans = append(st.spans, st.r.captureSpan(cap.vs, cap.ve, "json-schema-default", cap.value))
 			}
 			nxt = cap.ve + len(cap.closer)
 		case schemaListKeys[lkey] && s[vpos] == '[':
@@ -1162,7 +1231,7 @@ func (st *p2state) collectSchemaSpans(pos, n int) int {
 				return len(s)
 			}
 			if st.r.eligible(cap.value, Floor) {
-				st.spans = append(st.spans, span{cap.vs, cap.ve, st.r.marker("json-secret-object", cap.value), "json-secret-object"})
+				st.spans = append(st.spans, st.r.captureSpan(cap.vs, cap.ve, "json-secret-object", cap.value))
 			}
 			nxt = cap.ve + len(cap.closer)
 		default:
@@ -1216,7 +1285,7 @@ func (st *p2state) collectListSpans(pos, n int) int {
 		if n == 0 && s[j] == '"' { // a depth-0 string: the one-match capture directly
 			cap := captureDepth0(s, j, st.lines, -1)
 			if st.r.eligible(cap.value, Floor) {
-				st.spans = append(st.spans, span{cap.vs, cap.ve, st.r.marker("json-schema-default", cap.value), "json-schema-default"})
+				st.spans = append(st.spans, st.r.captureSpan(cap.vs, cap.ve, "json-schema-default", cap.value))
 			}
 			nxt = cap.ve + len(cap.closer)
 		} else if matchAt(quoteOpen, s, j) != nil {
@@ -1225,7 +1294,7 @@ func (st *p2state) collectListSpans(pos, n int) int {
 				return -1
 			}
 			if st.r.eligible(cap.value, Floor) {
-				st.spans = append(st.spans, span{cap.vs, cap.ve, st.r.marker("json-schema-default", cap.value), "json-schema-default"})
+				st.spans = append(st.spans, st.r.captureSpan(cap.vs, cap.ve, "json-schema-default", cap.value))
 			}
 			nxt = cap.ve + len(cap.closer)
 		} else {
@@ -1426,7 +1495,7 @@ func (r *Redactor) rules() []rule {
 // ------------------------------------------------------------------ entry points
 
 // String redacts one plain-text document and reports per-rule hit counts. The
-// error is ErrDepth (fail-closed): the caller must not write the document.
+// error is ErrDepth: no partially redacted result is returned; caller policy reports it.
 func (r *Redactor) String(s string) (string, []Hit, error) {
 	if runeLen(s) < MinMatchChars { // no rule can change a shorter document
 		return s, nil, nil
@@ -1478,7 +1547,7 @@ func (r *Redactor) applyRegex(ru rule, s string, counts map[string]int, o *owned
 			}
 			counts[ru.id]++
 			out.WriteString(s[last:gs])
-			out.WriteString(r.marker(ru.id, secret))
+			out.WriteString(r.appliedMarker(ru.id, secret))
 			last = ge
 			continue
 		}
@@ -1488,7 +1557,7 @@ func (r *Redactor) applyRegex(ru rule, s string, counts map[string]int, o *owned
 		}
 		counts[ru.id]++
 		out.WriteString(s[last:loc[0]])
-		out.WriteString(r.marker(ru.id, whole))
+		out.WriteString(r.appliedMarker(ru.id, whole))
 		last = loc[1]
 	}
 	out.WriteString(s[last:])
@@ -1559,7 +1628,7 @@ func (r *Redactor) stringInto(v string, counts map[string]int) (string, error) {
 func (r *Redactor) whole(val, ruleID string, counts map[string]int) (string, error) {
 	if r.eligible(val, Floor) {
 		counts[ruleID]++
-		return r.marker(ruleID, val), nil
+		return r.appliedMarker(ruleID, val), nil
 	}
 	return r.stringInto(val, counts)
 }
@@ -1568,6 +1637,9 @@ func (r *Redactor) whole(val, ruleID string, counts map[string]int) (string, err
 // path, root = 1; underSecretKey is true for the direct children of a map
 // under a secret-named key.
 func (r *Redactor) walk(v any, counts map[string]int, underSecretKey bool, depth int) (any, error) {
+	if r.fast {
+		underSecretKey = false
+	}
 	switch t := v.(type) {
 	case string:
 		return r.stringInto(t, counts)
@@ -1581,7 +1653,7 @@ func (r *Redactor) walk(v any, counts map[string]int, underSecretKey bool, depth
 			if err != nil {
 				return nil, err
 			}
-			secretKey := secretKeyRe.MatchString(k)
+			secretKey := !r.fast && secretKeyRe.MatchString(k)
 			lk := pyLower(k)
 			if sv, ok := val.(string); ok && secretKey {
 				w, err := r.whole(sv, "json-secret-field", counts)
@@ -1594,7 +1666,7 @@ func (r *Redactor) walk(v any, counts map[string]int, underSecretKey bool, depth
 			if num, ok := val.(json.Number); ok && secretKey {
 				if text := pyNumberText(string(num)); runeLen(text) >= Floor { // a number under a secret-named key, 8+ characters of its json.dumps text: redacted whole
 					counts["json-secret-field"]++
-					out[nk] = r.marker("json-secret-field", text)
+					out[nk] = r.appliedMarker("json-secret-field", text)
 					continue
 				}
 			}
