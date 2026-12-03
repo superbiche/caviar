@@ -19,6 +19,8 @@ var fastRules = [...]string{
 	"gitlab-token", "liaison-letterbox-token", "slack-token", "google-api-key",
 	"stripe-key", "huggingface-token", "npm-token", "pypi-token", "tailscale-key",
 	"age-secret-key", "grafana-token", "env-secret-assignment",
+	"github-stateless-token", "gitlab-job-token", "cloudflare-token", "gemini-auth-key",
+	"antiphon-capability-token",
 }
 
 // NewProfile explicitly selects coverage. New and legacy APIs remain full-1.
@@ -56,7 +58,7 @@ func ProfileDescriptor(name, source string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, 28)
+	names := make([]string, 0, 36)
 	for _, rule := range r.table {
 		names = append(names, rule.id)
 		if rule.id == "json-schema-default" {

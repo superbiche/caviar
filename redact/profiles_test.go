@@ -32,6 +32,12 @@ func fastWitnesses() map[string]string {
 		"age-secret-key":          "AGE" + "-SECRET-KEY-1" + strings.Repeat("A", 58),
 		"grafana-token":           "glsa" + "_" + strings.Repeat("A", 32),
 		"env-secret-assignment":   "CAVIAR_API_TOKEN=" + body,
+		// redact-v8 rows, built from the documented shapes at run time.
+		"github-stateless-token":    "ghs" + "_1234567_" + jwtShape(91, 120, 86),
+		"gitlab-job-token":          "glcbt" + "-" + jwtShape(92, 120, 86),
+		"cloudflare-token":          "cfut" + "_" + synth(93, 40, cAlnum) + synth(94, 8, cHex),
+		"gemini-auth-key":           "AQ" + "." + synth(95, 50, cB64URL),
+		"antiphon-capability-token": "antiphon" + "_cap_" + synth(96, 43, cB64URL),
 	}
 }
 
@@ -154,7 +160,7 @@ func TestProfileIdentityAndRefusal(t *testing.T) {
 		t.Fatal("profile identity alias")
 	}
 	a, _ := ProfileDescriptor("fast-1", "source-a")
-	if len(a["ordered_rules"].([]string)) != 16 {
+	if len(a["ordered_rules"].([]string)) != 21 {
 		t.Fatal("unexpected profile size")
 	}
 	a["ordered_rules"].([]string)[0] = "modified"
@@ -164,15 +170,22 @@ func TestProfileIdentityAndRefusal(t *testing.T) {
 	}
 }
 
-// The existing full assignment rule deliberately retains its known false positive.
-// This is declared behavior, not a claim of precision or a reason to block a caller.
-func TestFastAssignmentKnownFalsePositiveIsDeclared(t *testing.T) {
+// redact-v8 (task 944) retunes the former declared false positive: a bare path on
+// a directory-named variable stays readable in both profiles, while the same name
+// with a non-path value still takes the assignment row identically in both.
+func TestFastAssignmentPathNameRetune(t *testing.T) {
 	fast, _ := NewProfile(nil, "fast-1")
 	input := "--setenv=CREDENTIALS_DIRECTORY=/run/user/1000/caviar"
-	expected, hits, err := New(nil).String(input)
-	actual, got, e := fast.String(input)
-	if err != nil || e != nil || expected == input || actual != expected || !reflect.DeepEqual(got, hits) || len(hits) != 1 || hits[0].Rule != "env-secret-assignment" {
-		t.Fatal("existing assignment false-positive behavior changed; values withheld")
+	for _, r := range []*Redactor{New(nil), fast} {
+		if out, hits, err := r.String(input); err != nil || out != input || len(hits) != 0 {
+			t.Fatal("path-valued directory variable was redacted")
+		}
+	}
+	secret := "CREDENTIALS_DIRECTORY=" + strings.Repeat("aB3c", 6)
+	expected, hits, err := New(nil).String(secret)
+	actual, got, e := fast.String(secret)
+	if err != nil || e != nil || expected == secret || actual != expected || !reflect.DeepEqual(got, hits) || len(hits) != 1 || hits[0].Rule != "env-secret-assignment" {
+		t.Fatal("assignment row lost its non-path vector or the profiles diverge")
 	}
 }
 

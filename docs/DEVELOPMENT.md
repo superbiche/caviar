@@ -9,7 +9,7 @@ under ignored `tmp/`:
 python3 scripts/prepare.py
 ```
 
-This materializes the 598-seed redact-v7 corpus, its Python reference, and the
+This materializes the 598-seed redact-v7 corpus (redact-v8 keeps it as the public input and adds the hash-pinned `scripts/redact_v8_oracle.py` overlay), its Python reference, and the
 supplementary profile URI witness from its own hash-pinned encoded fixture. An
 existing altered output, invalid hash, gzip header fields, extra member,
 noncanonical encoding, excessive size, traversal or symlink refuses. Never
@@ -20,7 +20,7 @@ calls after warmup). Installed qualification covers 1,336 comparisons in
 plain/keyed text/structured modes and 326 full-route P4 rows. The deterministic
 differential campaign uses seed `0xCA6106`, 10,000 cases and 40,000 comparisons.
 
-The offline build requires the exact installed Go 1.26.9-X:nodwarf5 Linux/amd64
+The offline build requires the exact installed Go 1.26.11-X:nodwarf5 Linux/amd64
 compiler and setuptools 80.10.2. Install tools only through your package policy
 at exact versions. The project never fetches build dependencies itself.
 
@@ -53,7 +53,7 @@ vulnerability reporting channel must be enabled before a public push or tag.
 
 ## Python compatibility qualification
 
-Build with the qualified CPython 3.14 backend. The immutable 0.4.0 wheel supports
+Build with the qualified CPython 3.14 backend. The 0.5.0 wheel supports
 CPython 3.12, 3.13 and 3.14 on Linux/amd64. `make build` performs the offline
 build; `make test` prepares the pinned fixtures, verifies provenance, runs
 `go test` and `go vet`, and runs unittest discovery using `PYTHON` and the
@@ -103,15 +103,15 @@ streams are byte-identical.
 
 ## Node/TypeScript preparation
 
-The local Node package is aligned at 0.4.0 and supports Node >=24 on Linux/x64,
-qualified on installed Node 24.18.1. The build uses Node's built-in TypeScript
+The local Node package is aligned at 0.5.0-rc.1 (worker release 0.5.0) and supports Node >=24 on Linux/x64,
+qualified on installed Node 26.13.1. The build uses Node's built-in TypeScript
 type erasure, requires no fetched build tool or runtime dependency, and copies
 worker/manifest bytes from the exact Python wheel. Type declarations are checked
 with installed TypeScript 6.0.3. Earlier Node versions are not qualified.
 
 `make build-python` builds the wheel without requiring Node; `make build-node`
 builds the Node artifact from an existing exact wheel. Aggregate `make build`
-builds both wheel and deterministic `dist/superbiche-private-caviar-0.4.0.tgz`;
+builds both wheel and deterministic `dist/superbiche-private-caviar-0.5.0-rc.1.tgz`;
 `make test` includes the existing Python/native gates and source Node lifecycle
 and declaration tests. Those source tests are preparation, not installed evidence.
 The package API and event-loop deadline limitation are in `node/README.md`.
@@ -155,7 +155,7 @@ Go binaries or probes that spawn the worker. Normal host exit cleanup, stopped
 worker deadlines, parallel progress and /proc executable leak checks are part
 of the lifecycle suite. Public publication and consumer adoption remain separate.
 
-The stable npm package version0.4.0 is distinct from `workerRelease`0.4.0:
+The npm package version 0.5.0-rc.1 is distinct from `workerRelease` 0.5.0:
 only the worker field binds the manifest/ready identity. Private qualification
 prereleases rc.1/rc.2 remain immutable. The coordinator publishes the frozen
 stable artifact; one exact Safe install with `--ignore-scripts` and full installed

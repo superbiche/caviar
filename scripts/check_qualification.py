@@ -23,6 +23,7 @@ for name, expected in evidence["artifact_hashes"].items():
 release = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
 assert evidence["identity"] == {"protocol": 1, "release": release, "rules": pins["rules"], "source": pins["source"], "corpus": pins["corpus_sha256"]}, "qualification identity mismatch"
 assert evidence["reference_sha256"] == pins["reference_sha256"], "qualification reference mismatch"
+assert evidence["oracle"]["oracle_overlay_sha256"] == pins["oracle_overlay_sha256"], "qualification oracle overlay mismatch"
 assert len({(r["id"], r["mode"], r["keyed"]) for r in evidence["p4_rows"]}) == len(evidence["p4_rows"]), "duplicate P4 rows"
 assert all(len(r["samples_ms"]) == 30 and r["median_ms"] <= r["max_ms"] for r in evidence["p4_rows"]), "incomplete or over-budget P4 row"
 wheel = ROOT / "dist" / ("caviar_redact-" + release + "-py3-none-linux_x86_64.whl")

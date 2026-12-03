@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Michel Tomas
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-if (process.version !== 'v24.18.1') throw new Error('Build requires installed Node 24.18.1; no fetch attempted');
+if (process.version !== 'v26.13.1') throw new Error('Build requires installed Node 26.13.1; no fetch attempted');
 mkdirSync('node/lib', {recursive: true});
 for (const filename of readdirSync('node/src').filter(n => n.endsWith('.ts')).sort()) {
 const source = readFileSync('node/src/' + filename, 'utf8');

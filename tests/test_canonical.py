@@ -27,6 +27,7 @@ class CanonicalTests(unittest.TestCase):
             p.write_bytes(b'{}\n')
             meta = {'oracle_python': '3.14.8', 'oracle_implementation': 'cpython',
                     'reference_sha256': pins['reference_sha256'], 'corpus_sha256': pins['corpus_sha256'],
+                    'oracle_overlay_sha256': pins['oracle_overlay_sha256'],
                     'generator_sha256': hashlib.sha256((ROOT / 'scripts/campaign_inputs.py').read_bytes()).hexdigest(),
                     'sha256': hashlib.sha256(p.read_bytes()).hexdigest(), 'kind': 'corpus',
                     'records': pins['corpus_counts']['parity_cases']}
@@ -36,7 +37,7 @@ class CanonicalTests(unittest.TestCase):
             self.assertEqual(verify_oracle(p, pins), meta)
             for field, bad in [('oracle_python', '3.13.15'), ('oracle_implementation', 'pypy'),
                                ('reference_sha256', '0'*64), ('corpus_sha256', '0'*64),
-                               ('generator_sha256', '0'*64), ('records', 1), ('kind', 'other')]:
+                               ('generator_sha256', '0'*64), ('oracle_overlay_sha256', '0'*64), ('records', 1), ('kind', 'other')]:
                 save(dict(meta, **{field: bad}))
                 with self.assertRaises(AssertionError):
                     verify_oracle(p, pins)

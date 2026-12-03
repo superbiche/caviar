@@ -1,9 +1,11 @@
 # Caviar
 
 Caviar provides a deterministic Go redaction core, a supervised native worker,
-and Python and Node clients. The current engine is redact-v7. The 0.4.2 socket
-service and client API are unreleased until the recorded qualification and
-independent review close.
+and Python and Node clients. The current engine is redact-v8, in the 0.5.0
+release candidate (0.5.0 wheel and worker release, 0.5.0-rc.1 npm); the 0.4.2 line carried
+redact-v7. A rule identity change requires every consumer to re-pin and
+requalify. The 0.5.0 service, clients and rules are unreleased until the
+recorded qualification and independent review close.
 
 Consumer policy is **redact or report, never prevent**. On a redaction error,
 continue with the original integrated content and emit a metadata-only incident.
@@ -75,7 +77,7 @@ owner's qualified verbatim-preserving sweep tool. The native Go Value walk can
 mutate slices; use a private stable copy when fallback must retain the original.
 The egress socket overlay snapshots the supported Go JSON domain before I/O.
 
-0.4.2 delivery is the Forgejo superbiche-packages PyPI index, exact wheel version
+0.5.0 delivery is the Forgejo superbiche-packages PyPI index, exact wheel version
 plus independently checked SHA-256; installation follows the consumer's package
 policy. No public PyPI or npm release is authorized for this slice. Historical
 GitHub/Forgejo release artifacts remain immutable.

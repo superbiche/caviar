@@ -72,12 +72,12 @@ Identity is `{release,rules,source,corpus}`; `rule_profile` is `{name,digest}`;
 of the canonical ordered descriptor in RULE-PROFILES.json. It includes the
 structured secret-object rule and full core source identity, so a rule/source
 change cannot reuse a profile digest. Key epoch and activation generation are
-excluded. Both full-1 and fast-1 are prepared in the same 0.4.2 candidate;
+excluded. Both full-1 and fast-1 are qualified together in each candidate (0.4.2, then 0.5.0);
 publication requires both-profile qualification and independent review closure.
-fast-1 selects the 15 ordered vendor-shaped rules plus the existing
-env-secret-assignment row named in RULE-PROFILES.json (16 total). Assignment
-floors, placeholders and code-reference keeps match full-1, including known
-false positives. It never enables generic structural receivers in value mode.
+fast-1 selects the 20 ordered vendor-shaped rules (15 from redact-v7, 5 added
+by redact-v8) plus the existing env-secret-assignment row named in
+RULE-PROFILES.json (21 total). Assignment floors, placeholders, code-reference
+keeps and the v8 path-value exemption match full-1. It never enables generic structural receivers in value mode.
 A connection selects one exact profile at init; it cannot change that selection
 mid-connection. Unknown, missing or mismatched profile digests refuse as
 rules_mismatch. Legacy direct APIs retain full-1 defaults.

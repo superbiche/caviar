@@ -1,11 +1,39 @@
 {
-  "schema": "caviar-rule-profiles/1",
   "profiles": {
+    "fast-1": {
+      "name": "fast-1",
+      "ordered_rules": [
+        "github-stateless-token",
+        "gitlab-job-token",
+        "aws-access-key",
+        "openai-key",
+        "github-token",
+        "github-fine-grained-pat",
+        "gitlab-token",
+        "liaison-letterbox-token",
+        "slack-token",
+        "google-api-key",
+        "stripe-key",
+        "huggingface-token",
+        "npm-token",
+        "pypi-token",
+        "tailscale-key",
+        "age-secret-key",
+        "grafana-token",
+        "cloudflare-token",
+        "gemini-auth-key",
+        "antiphon-capability-token",
+        "env-secret-assignment"
+      ],
+      "rules": "redact-v8",
+      "source": "c8dd6b28962d13d169f727ee422ad95df4f56216"
+    },
     "full-1": {
       "name": "full-1",
-      "rules": "redact-v7",
       "ordered_rules": [
         "pem-block",
+        "github-stateless-token",
+        "gitlab-job-token",
         "jwt",
         "aws-access-key",
         "openai-key",
@@ -22,6 +50,9 @@
         "tailscale-key",
         "age-secret-key",
         "grafana-token",
+        "cloudflare-token",
+        "gemini-auth-key",
+        "antiphon-capability-token",
         "signed-url-param",
         "bearer-header",
         "header-credential",
@@ -34,30 +65,9 @@
         "env-secret-assignment",
         "bare-bearer-token"
       ],
-      "source": "520dde05f157c5ac288a71c0571ffe3080c5a50b"
-    },
-    "fast-1": {
-      "name": "fast-1",
-      "rules": "redact-v7",
-      "ordered_rules": [
-        "aws-access-key",
-        "openai-key",
-        "github-token",
-        "github-fine-grained-pat",
-        "gitlab-token",
-        "liaison-letterbox-token",
-        "slack-token",
-        "google-api-key",
-        "stripe-key",
-        "huggingface-token",
-        "npm-token",
-        "pypi-token",
-        "tailscale-key",
-        "age-secret-key",
-        "grafana-token",
-        "env-secret-assignment"
-      ],
-      "source": "520dde05f157c5ac288a71c0571ffe3080c5a50b"
+      "rules": "redact-v8",
+      "source": "c8dd6b28962d13d169f727ee422ad95df4f56216"
     }
-  }
+  },
+  "schema": "caviar-rule-profiles/1"
 }

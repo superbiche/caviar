@@ -20,7 +20,7 @@ class ProvenanceTests(unittest.TestCase):
         work.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=work) as temporary:
             candidate = Path(temporary)
-            for name in ("go.mod", "LICENSE", "docs/UPSTREAM.json"):
+            for name in ("go.mod", "LICENSE", "docs/UPSTREAM.json", "scripts/redact_v8_oracle.py"):
                 target = candidate / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(root / name, target)

@@ -2,15 +2,17 @@
 # Copyright (C) 2026 Michel Tomas
 """Caviar fast-1 overlay of the pinned public Python reference, not a new engine.
 
-The 15 vendor-shaped rows plus the existing assignment row run. Structured
+The 20 vendor-shaped rows (15 from redact-v7, 5 from redact-v8) plus the existing assignment row run. Structured
 values walk keys and string leaves without secret-named, schema or numeric receivers.
 The explicit list is independent of the Go implementation and build manifest.
 """
 FAST_RULES = (
+    'github-stateless-token', 'gitlab-job-token',
     'aws-access-key', 'openai-key', 'github-token', 'github-fine-grained-pat',
     'gitlab-token', 'liaison-letterbox-token', 'slack-token', 'google-api-key',
     'stripe-key', 'huggingface-token', 'npm-token', 'pypi-token', 'tailscale-key',
-    'age-secret-key', 'grafana-token', 'env-secret-assignment',
+    'age-secret-key', 'grafana-token', 'cloudflare-token', 'gemini-auth-key',
+    'antiphon-capability-token', 'env-secret-assignment',
 )
 
 

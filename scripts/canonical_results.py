@@ -29,10 +29,8 @@ def write_results(output, kind):
     assert hashlib.sha256(raw).hexdigest() == pins['corpus_sha256']
     seeds = [json.loads(line) for line in raw.splitlines() if line]
     assert len(seeds) == pins['corpus_counts']['seeds']
-    spec = importlib.util.spec_from_file_location('canonical_reference', reference)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    from oracle_loader import load
+    module = load(pins, 'canonical_reference')
     references = {False: module.Redactor(), True: module.Redactor(key=bytes(range(32)))}
     def cases():
         if kind == 'corpus':
@@ -78,6 +76,7 @@ def write_results(output, kind):
     meta = {'kind': kind, 'records': count, 'oracle_python': platform.python_version(),
             'oracle_implementation': sys.implementation.name,
             'reference_sha256': pins['reference_sha256'], 'corpus_sha256': pins['corpus_sha256'],
+            'oracle_overlay_sha256': pins['oracle_overlay_sha256'],
             'seed': SEED if kind == 'differential' else None,
             'generator_sha256': hashlib.sha256((ROOT / 'scripts/campaign_inputs.py').read_bytes()).hexdigest(),
             'sha256': digest(output)}

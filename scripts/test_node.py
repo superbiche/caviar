@@ -25,7 +25,7 @@ def bounded(command, env, seconds=50):
 def run(installed=False):
     node=subprocess.check_output(['node','--version'],text=True).strip()
     compiler=subprocess.check_output(['tsc','--version'],text=True).strip()
-    assert node=='v24.18.1' and compiler=='Version 6.0.3','installed tooling pins; no fetch attempted'
+    assert node=='v26.13.1' and compiler=='Version 6.0.3','installed tooling pins; no fetch attempted'
     package=ROOT/'tmp/delivery-work/installed/node/node_modules/@superbiche-private/caviar' if installed else ROOT/'node'
     assert package.resolve()==package and (package/'lib/index.js').is_file(), 'explicit package missing or redirected'
     env=dict(os.environ,CAVIAR_NODE_PACKAGE=str(package))

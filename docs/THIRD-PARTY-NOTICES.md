@@ -284,3 +284,13 @@ This product includes software developed at CoreOS, Inc.
 (http://www.coreos.com/).
 
 ```
+
+## Betterleaks v1.10.1 (rule-shape cross-check only)
+
+github.com/betterleaks/betterleaks, `config/betterleaks.toml`, MIT License,
+Copyright (c) 2026 Zachary Rice. No code or rule text is copied or embedded in
+the wheel. redact-v8 rows for Cloudflare `cf[ua]t_` tokens, Gemini `AQ.` keys and
+the legacy GitLab `glcbt-` job-token form were derived by reading the shapes it
+documents (prefix, length, charset) and generalized; the `cfast_`, stateless
+`ghs_`, GitLab JWT job-token and `antiphon_cap_` shapes come from other sources.
+The MIT permission notice is retained here as attribution.

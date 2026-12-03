@@ -16,8 +16,8 @@ The same candidate includes full-1 and fast-1. Select fast explicitly with
 constructors select full-1. Profiles are immutable per connection; incident
 metadata carries the actual selected name and digest. fast-1 retains the existing
 assignment rule in addition to the vendor-shaped subset; it recognizes specified
-secret-name families, not arbitrary NAME=value. Its known assignment false
-positives are inherited from full-1. It still omits headers, JSON receivers,
+secret-name families, not arbitrary NAME=value. Its assignment behaviour,
+including the v8 retune of path-valued directory/file names, is inherited from full-1. It still omits headers, JSON receivers,
 URLs, PEM and JWT.
 A missing fast hit never establishes full-profile cleanliness. Qualification
 and release remain pending; these are source APIs, not a published promise.
@@ -128,3 +128,22 @@ Supported values are built-in JSON primitives, json.Number, []any and
 map[string]any, not arbitrary structs or MarshalJSON callbacks. Keep input and
 metadata stable until the call returns. This source module is not a new public
 Go tag; the 0.4.2 publication authority is the Forgejo wheel only.
+
+## Consumer-facing changes since interface draft 4
+
+Consumers that acknowledged the draft-4 interface should re-check these three
+points before adopting 0.4.2:
+
+1. Incident `context` is narrowed from the draft-4 byte-range/approved-path
+   promise to exactly `tool`, `hook`, `session`, `job`, `target` and
+   `registry_digest`: opaque, bounded tokens. Byte ranges and paths are not
+   carried.
+2. Each policy call emits at most 63 individual observations. When omissions are
+   positive, `metadata_incomplete` comes first and its count equals the total
+   omissions (engine omissions plus observations beyond 63). This is decided at
+   emission and is independent of later sink refusals; see
+   [incidents](INCIDENTS.md).
+3. Total worker loss while the service is still running returns `busy` after
+   about 250 ms of admission wait. After the service has exited, the client
+   returns `unavailable`. Neither replays the submitted operation, and the
+   consumer continues with its original content.

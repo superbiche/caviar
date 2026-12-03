@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Michel Tomas
 
-// Package redact implements the redact-v7 secret-filter contract.
+// Package redact implements the redact-v8 secret-filter contract.
 // Detection uses explicit patterns and bounded capture procedures, without
 // entropy guessing or language-model calls. The hash-pinned corpus and Python
 // reference are reproducible conformance inputs (see docs/DEVELOPMENT.md).
+//
+// redact-v8 adds five distinctive-prefix shape rows (github-stateless-token and
+// gitlab-job-token before jwt; cloudflare-token, gemini-auth-key and
+// antiphon-capability-token after grafana-token), a template exemption for
+// url-credentials passwords and a path-value exemption for bare
+// env-secret-assignment values on directory/file names. scripts/redact_v8_oracle.py
+// is their independent executable statement.
 //
 // A match is replaced by "[REDACTED:<rule>:<hash8>]" where hash8 is the first
 // 8 hex chars of HMAC-SHA256(key, secret) (plain SHA-256 without a key) —
@@ -67,7 +74,7 @@ import (
 
 // RulesVersion identifies the rule set used for audit metadata.
 // Bump on any rule change so audit metadata identifies the applied rules.
-const RulesVersion = "redact-v7"
+const RulesVersion = "redact-v8"
 
 const (
 	// Floor is the minimum value length (code points) of the assignment,
@@ -303,6 +310,18 @@ func exempt(value string) bool {
 		if strings.HasPrefix(lower, p) {
 			return true
 		}
+	}
+	return false
+}
+
+// urlTemplatePassword (v8) reports a documentation-template password: an exact
+// upper-case placeholder word in a documentation template (USER:PASS before
+// an at-sign and HOST:PORT). The match is
+// case-sensitive; a literal lower-case or mixed-case password is still a secret.
+func urlTemplatePassword(secret string) bool {
+	switch secret {
+	case "PASS", "PASSWORD", "PASSWD", "PWD", "SECRET", "TOKEN", "PASSPHRASE":
+		return true
 	}
 	return false
 }
@@ -1040,7 +1059,7 @@ func (r *Redactor) urlCredentialsApply(s string, counts map[string]int, o *owned
 		}
 		pe := pm[0]
 		secret := s[ps:pe]
-		if !exempt(secret) && !marked(secret) && !o.overlaps(start, pm[1]) {
+		if !exempt(secret) && !urlTemplatePassword(secret) && !marked(secret) && !o.overlaps(start, pm[1]) {
 			spans = append(spans, r.captureSpan(ps, pe, "url-credentials", secret))
 		}
 		pos = pm[1]
@@ -1397,7 +1416,14 @@ func (st *p2state) skipValue(pos int) int {
 // final variable run in group 1 so the backtracking search knows the
 // shortest admissible end.
 var (
-	scanAwsAccessKey          = newCandidateScan(candidateSpec{body: `(?:AKIA|ASIA)([0-9A-Z]{16})`, needles: []string{"AKIA", "ASIA"}, wordStart: true, wordEnd: true, tailGroup: 1, tailMin: 16})
+	scanAwsAccessKey = newCandidateScan(candidateSpec{body: `(?:AKIA|ASIA)([0-9A-Z]{16})`, needles: []string{"AKIA", "ASIA"}, wordStart: true, wordEnd: true, tailGroup: 1, tailMin: 16})
+	// redact-v8 shape rows. Each ends at the maximal run of its alphabet (a
+	// negative lookahead in the reference), so no trailing boundary is evaluated.
+	scanGithubStatelessToken  = newCandidateScan(candidateSpec{body: `ghs_[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+){2,}`, needles: []string{"ghs_"}, wordStart: true})
+	scanGitlabJobToken        = newCandidateScan(candidateSpec{body: `glcbt-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*`, needles: []string{"glcbt-"}, wordStart: true, backoff: gitlabInstancePrefixStart})
+	scanCloudflareToken       = newCandidateScan(candidateSpec{body: `cf(?:ast|ut|at|k)_[A-Za-z0-9_-]{40,}`, needles: []string{"cfast_", "cfut_", "cfat_", "cfk_"}, wordStart: true})
+	scanGeminiAuthKey         = newCandidateScan(candidateSpec{body: `AQ\.[A-Za-z0-9_-]{50,}`, needles: []string{"AQ."}, wordStart: true})
+	scanAntiphonCapability    = newCandidateScan(candidateSpec{body: `antiphon_cap_[A-Za-z0-9_-]{20,}`, needles: []string{"antiphon_cap_"}, wordStart: true})
 	scanOpenaiKey             = newCandidateScan(candidateSpec{body: `sk-([A-Za-z0-9_-]{20,})`, needles: []string{"sk-"}, wordStart: true, wordEnd: true, tailGroup: 1, tailMin: 20})
 	scanGithubToken           = newCandidateScan(candidateSpec{body: `(?:ghp|gho|ghu|ghs|ghr)_([A-Za-z0-9]{36,})`, needles: []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_"}, wordStart: true, wordEnd: true, tailGroup: 1, tailMin: 36})
 	scanGithubFineGrainedPat  = newCandidateScan(candidateSpec{body: `github_pat_([A-Za-z0-9_]{20,})`, needles: []string{"github_pat_"}, wordStart: true, wordEnd: true, tailGroup: 1, tailMin: 20})
@@ -1463,6 +1489,8 @@ type rule struct {
 func (r *Redactor) rules() []rule {
 	return []rule{
 		{id: "pem-block", apply: r.pemApply},
+		{id: "github-stateless-token", scan: scanGithubStatelessToken}, // v8: before jwt, which would otherwise take its tail
+		{id: "gitlab-job-token", scan: scanGitlabJobToken},             // v8: before jwt, for the JWT job-token form
 		{id: "jwt", apply: r.jwtApply},
 		{id: "aws-access-key", scan: scanAwsAccessKey},
 		{id: "openai-key", scan: scanOpenaiKey},
@@ -1479,6 +1507,9 @@ func (r *Redactor) rules() []rule {
 		{id: "tailscale-key", scan: scanTailscaleKey},
 		{id: "age-secret-key", scan: scanAgeSecretKey},
 		{id: "grafana-token", scan: scanGrafanaToken},
+		{id: "cloudflare-token", scan: scanCloudflareToken},
+		{id: "gemini-auth-key", scan: scanGeminiAuthKey},
+		{id: "antiphon-capability-token", scan: scanAntiphonCapability},
 		{id: "signed-url-param", scan: scanSignedURLParam, group: 2, floor: Floor},
 		{id: "bearer-header", scan: scanBearerHeader, group: 2},
 		{id: "header-credential", apply: r.valueApply("header-credential", Floor, bareLineRe, func(s string) func(int) []int { return scanHeaderPrefix.scanner(s).search }, func(_ string, _ []int, _, _ int, value string) bool { return headerProse.MatchString(value) })},

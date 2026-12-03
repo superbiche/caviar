@@ -1,51 +1,51 @@
 {
   "package_name": "@superbiche-private/caviar",
-  "artifact_file": "superbiche-private-caviar-0.4.2-rc.4.tgz",
-  "version": "0.4.2-rc.4",
-  "worker_release": "0.4.2",
-  "node": "v24.18.1",
-  "artifact_sha256": "55e2a92100e9e703758744f45be365e8021e4b74f1a5a1e197a6cf5fba0fed1f",
-  "worker_sha256": "13672d375147564a466aaeb1df80899dedc6a3ed612d98f33fa8adb25dcf568c",
-  "manifest_sha256": "e7146697d50d1bd3cde058e8a34f940b5f3db7b416fed671d9483ef23b58ba70",
+  "artifact_file": "superbiche-private-caviar-0.5.0-rc.1.tgz",
+  "version": "0.5.0-rc.1",
+  "worker_release": "0.5.0",
+  "node": "v26.13.1",
+  "artifact_sha256": "90eaf180a9fee812c065455f515c17f636f26459ca9458088b050fcd64b1b03d",
+  "worker_sha256": "dabc47aacedd6eaa03eeafc4776350a982a7cca35d3fb75d1f42fdf2cc9c798b",
+  "manifest_sha256": "1e673938d6216009a218584d3083913dc8b2d5cf018ee78764ccc830fc566c48",
   "members": {
-    "package.json": "c09ae1cd2856bdfcf51b5d4740fe57e3673f7aaec9c96f37844fa4415aed82a5",
-    "README.md": "14fd01efcf10bad9b571116c9bcf05e3a4c8ac56bb62aebeaadfff05d58be68c",
+    "package.json": "981f670f6b64ed7082b6eb68b70c8cdd5472ac65d4c3bcd557e2debbd2ebf634",
+    "README.md": "71495799229ea4ac34d4a5b1d1c84f82ce5f34033e84c7153a1058d6e107c8f8",
     "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
-    "THIRD-PARTY-NOTICES.md": "6a86e5014e4eb523ab83d2a7051b563f295b53f489bedc5d1523b8e67ef4d623",
+    "THIRD-PARTY-NOTICES.md": "76b95499f139acbb39d049968bd7864c871eb6bbdea4326d37161b36cfe740f0",
     "lib/index.js": "9206b4815fbca3b86599f6c7135f5b2771f4f6ed1b6847bf46a5fcc0a66f101c",
     "lib/index.d.ts": "0a8974fe0d42e3ff5e0f7b181eb452fef98999f6c7ae4bb87beb92df50ce9ccf",
     "src/index.ts": "dd32c14e368829a0ceb277bc6360415ed40fed248bba313eb69398ccdd80e222",
     "src/incident_sink.ts": "7105e70b2f663179e5599959904570faa9913c6c42523444ff950ad79776a9c0",
     "lib/incident_sink.js": "0f1f26051e049ed6dd326f6013ecc86bc450633e4b27f528db94da567e284e42",
-    "_bin/caviar-redact-worker": "13672d375147564a466aaeb1df80899dedc6a3ed612d98f33fa8adb25dcf568c",
-    "_bin/manifest.json": "e7146697d50d1bd3cde058e8a34f940b5f3db7b416fed671d9483ef23b58ba70"
+    "_bin/caviar-redact-worker": "dabc47aacedd6eaa03eeafc4776350a982a7cca35d3fb75d1f42fdf2cc9c798b",
+    "_bin/manifest.json": "1e673938d6216009a218584d3083913dc8b2d5cf018ee78764ccc830fc566c48"
   },
   "qualification": {
     "corpus": {
       "path": "docs/node-corpus.json",
-      "sha256": "2a8f1625e70439bb78615d598fcb5f04ce1caf366c90e743c78abe73c612c374"
+      "sha256": "7487a75140d10df8e1e78cf326bdeb82127be8f9dbf7741fb575d437af1f2763"
     },
     "differential": {
       "path": "docs/node-differential.json",
-      "sha256": "1aabf28413a52ee592ec942f65267c84025a00d290ca105fe582c24e8379f25d"
+      "sha256": "5bd9ba4b0988496eae25ff654a0988621f6fd7409f2148b2dea5ed9aebb71dbc"
     }
   },
   "test_hashes": {
-    "node/test/client.test.mjs": "4beb2f4c04c1ac613c49f2b3eddaf0e2ffe3cd17aff14fd824bed6076dae7d09",
+    "node/test/client.test.mjs": "e22f2076c30d98b5d47bf494f62db89812ca7e67aa620c48c2f3b6b1a540c3d2",
     "node/test/types.ts": "be867f2ad19983ae64bc1ffd02f62ed56c366115dccd0e604a376462d3c83010",
-    "scripts/test_node.py": "587d6b7a1e6d7b6d5a8055fd942d4b9a52e890a599767ff728976ab5631c2b74",
+    "scripts/test_node.py": "3104c55bf75c768ec5de2637f9279f31d2aaacb598af421cb1b422a9d778a91f",
     "scripts/test_emit_node.mjs": "c5fe1535ca41f48d6e00122f6d8a33ea57f0d73fcc588459bd4bfe1e26affc95",
-    "node/test/socket.mjs": "3e3e77204c67ae159d90faa87343d46a2c956aeb96404338c7e25e932b8790b2",
+    "node/test/socket.mjs": "1aea162379ac36a87e38049aace3e152caef4b14c0a38f0f25fff2e2a6e5eb0a",
     "node/test/incidents.mjs": "662e0ffaee57abaa28ea1d94e7630e8f27934ef1ebe6f3140c69b5b2b444daba"
   },
   "lifecycle": {
     "exit": 0,
     "package_path": "tmp/delivery-work/installed/node/node_modules/@superbiche-private/caviar",
-    "artifact_sha256": "55e2a92100e9e703758744f45be365e8021e4b74f1a5a1e197a6cf5fba0fed1f"
+    "artifact_sha256": "90eaf180a9fee812c065455f515c17f636f26459ca9458088b050fcd64b1b03d"
   },
   "types": {
     "exit": 0,
     "package_path": "tmp/delivery-work/installed/node/node_modules/@superbiche-private/caviar",
-    "artifact_sha256": "55e2a92100e9e703758744f45be365e8021e4b74f1a5a1e197a6cf5fba0fed1f"
+    "artifact_sha256": "90eaf180a9fee812c065455f515c17f636f26459ca9458088b050fcd64b1b03d"
   }
 }

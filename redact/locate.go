@@ -220,6 +220,7 @@ type candidateScan struct {
 	tailGroup int  // the group of the final variable run (wordEnd rows): candidate ends run from the match end down to that group's start plus tailMin characters
 	tailMin   int
 	ends      func(s string, m []int) []int // irregular rows: explicit candidate ends, longest first (overrides tailGroup)
+	backoff   func(s string, f int) int     // rows with an optional prefix before the needle: the match start for a needle at f (f when none)
 }
 
 type candidateSpec struct {
@@ -231,6 +232,7 @@ type candidateSpec struct {
 	tailGroup int
 	tailMin   int
 	ends      func(s string, m []int) []int
+	backoff   func(s string, f int) int
 }
 
 func newCandidateScan(sp candidateSpec) *candidateScan {
@@ -248,6 +250,7 @@ func newCandidateScan(sp candidateSpec) *candidateScan {
 		tailGroup: sp.tailGroup,
 		tailMin:   sp.tailMin,
 		ends:      sp.ends,
+		backoff:   sp.backoff,
 	}
 }
 
@@ -295,6 +298,9 @@ func (sc *candidateScanner) try(c int) []int {
 	m := matchAt(sc.spec.anchored, sc.s, c)
 	if m == nil {
 		return nil
+	}
+	if sc.spec.backoff != nil {
+		m[0] = sc.spec.backoff(sc.s, c)
 	}
 	if !sc.spec.wordEnd {
 		return m
@@ -367,6 +373,9 @@ func (sc *candidateScanner) search(pos int) []int {
 			return nil
 		}
 		if m := sc.try(c); m != nil {
+			if m[0] < pos {
+				m[0] = pos
+			}
 			return m
 		}
 		sc.loc.skip(which)
@@ -824,7 +833,42 @@ func lineEndsAt(s string, i int) bool {
 func opaqueAssignment(value string) bool {
 	return assignOpaque.MatchString(value) && assignOpaqueSignal.MatchString(value) && !assignNumeric.MatchString(value)
 }
+
+// assignPathValue is a whole-value path: it leads like a path and every
+// segment is path-shaped (no `+`, `=` or other base64 padding, no segment over
+// 32 characters), so a slash-led opaque token is not exempted.
+var assignPathValue = regexp.MustCompile(`^(?:/|\./|\.\./|~/)/*(?:[A-Za-z0-9_.@%:,-]{1,32}/+)*[A-Za-z0-9_.@%:,-]{0,32}[,;]?$`)
+
+// assignPathNamed (v8) reports a bare path value of a variable named for a
+// directory or file: the name's last segment ends in _DIRECTORY, _DIR, _FILE or
+// _PATH (any case) and the value starts like a path, so it locates a secret
+// rather than being one (`--setenv=CREDENTIALS_DIRECTORY=/run/credentials`).
+func assignPathNamed(s string, match []int, value string) bool {
+	if !assignPathValue.MatchString(value) {
+		return false
+	}
+	key := strings.TrimRight(s[match[0]:match[4]], " \t")
+	i := len(key)
+	for i > 0 && (key[i-1] == '_' || key[i-1] == '.' || key[i-1] >= '0' && key[i-1] <= '9' || key[i-1] >= 'A' && key[i-1] <= 'Z' || key[i-1] >= 'a' && key[i-1] <= 'z') {
+		i--
+	}
+	key = key[i:]
+	if j := strings.LastIndexByte(key, '.'); j >= 0 {
+		key = key[j+1:]
+	}
+	upper := strings.ToUpper(key)
+	for _, suffix := range []string{"_DIRECTORY", "_DIR", "_FILE", "_PATH"} {
+		if strings.HasSuffix(upper, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 func assignBareKept(s string, match []int, vs, ve int, value string) bool {
+	if assignPathNamed(s, match, value) {
+		return true
+	}
 	if assignCodeRef.MatchString(value) || assignRefLed.MatchString(value) {
 		return true
 	}
@@ -882,4 +926,30 @@ func cliPrefixFinder(s string) func(int) []int {
 			}
 		}
 	}
+}
+
+// gitlabInstancePrefixStart is the start of a GitLab job token whose `glcbt-`
+// is at f: an optional instance token prefix `<prefix>-` before it (at most 33
+// characters of [A-Za-z0-9_-], starting at a word boundary with an
+// alphanumeric). GitLab documents the prefix as configurable but not its
+// grammar; this bound is redact-v8's own.
+func gitlabInstancePrefixStart(s string, f int) int {
+	if f == 0 || s[f-1] != '-' {
+		return f
+	}
+	lo := f
+	for lo > 0 && f-lo < 33 && isInstancePrefixByte(s[lo-1]) {
+		lo--
+	}
+	for st := lo; st < f-1; st++ {
+		c := s[st]
+		if (c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z') && !pyWordBefore(s, st) {
+			return st
+		}
+	}
+	return f
+}
+
+func isInstancePrefixByte(c byte) bool {
+	return c == '_' || c == '-' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
 }

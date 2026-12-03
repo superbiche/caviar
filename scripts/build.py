@@ -58,8 +58,8 @@ def build():
     for name in provenance["runtime_files"]:
         shutil.copyfile(ROOT / "redact" / name, build_source / "redact" / name)
     compiler = subprocess.check_output(["go", "version"], cwd=build_source, env=environment, text=True).strip()
-    if compiler != "go version go1.26.9-X:nodwarf5 linux/amd64":
-        raise SystemExit("Installed Go compiler must be 1.26.9; no fetch attempted")
+    if compiler != "go version go1.26.11-X:nodwarf5 linux/amd64":
+        raise SystemExit("Installed Go compiler must be 1.26.11; no fetch attempted")
     destination = ROOT / "python/caviar_redact/_bin"
     destination.mkdir(parents=True, exist_ok=True)
     worker = destination / "caviar-redact-worker"
@@ -79,7 +79,9 @@ def build():
     assert descriptor["name"]=="full-1" and descriptor["rules"]==provenance["rules"] and descriptor["source"]==provenance["source"], "profile/source skew"
     fast=definitions["profiles"]["fast-1"]
     assert set(fast)==set(descriptor) and fast["name"]=="fast-1" and fast["rules"]==provenance["rules"] and fast["source"]==provenance["source"], "fast profile/source skew"
-    assert fast["ordered_rules"]==descriptor["ordered_rules"][2:17]+["env-secret-assignment"] and len(fast["ordered_rules"])==16, "fast profile allowlist skew"
+    from fast_profile_oracle import FAST_RULES
+    assert fast["ordered_rules"]==list(FAST_RULES) and len(FAST_RULES)==21, "fast profile allowlist skew"
+    assert [row for row in descriptor["ordered_rules"] if row in FAST_RULES]==list(FAST_RULES), "fast profile is not an ordered subset of full-1"
     manifest["rule_profiles"] = {name: hashlib.sha256(json.dumps(profile,sort_keys=True,separators=(",", ":")).encode()).hexdigest()
                                 for name,profile in definitions["profiles"].items()}
     (destination / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

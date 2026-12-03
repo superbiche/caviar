@@ -1,11 +1,63 @@
 # Changelog
 
+## 0.5.0 (unreleased; npm candidate 0.5.0-rc.1)
+
+- Rule table redact-v8, a rule identity change: consumers re-pin and requalify.
+  Five distinctive-prefix rows join both profiles, each masking its whole span:
+  `github-stateless-token` (`ghs_APPID_JWT`: the app id, an underscore, then a
+  JWT with at least two dots; classic dot-less `ghs_` stays with `github-token`)
+  and `gitlab-job-token` (`glcbt-`, legacy and JWT form, with the optional
+  instance token prefix `<prefix>-glcbt-` masked too) before `jwt`;
+  `cloudflare-token` (`cfast_`, `cfut_`, `cfat_`, `cfk_`), `gemini-auth-key`
+  (`AQ.`) and `antiphon-capability-token` (`antiphon_cap_`) after
+  `grafana-token`. Anthropic (`sk-ant-usr-`, `-svc-`, `-oat01-`, `-ort01-`)
+  and OpenAI (`sk-svcacct-`, hyphenated `sk-proj-`) keys were already masked
+  whole by `openai-key`; v8 adds fixtures proving it. Shapes come from the
+  vendors' own documentation (cited in `redact/v8_matrix_test.go`).
+- GitLab's source validates the instance token prefix as alphanumeric with at
+  most 20 characters; its public docs give no grammar. redact-v8 is deliberately
+  wider: it masks an optional `<prefix>-` of at most 32 characters
+  (`[A-Za-z0-9_-]`, an alphanumeric first, starting at a word boundary; 33 with
+  its hyphen) before `glcbt-`. A longer prefix stays wholly visible.
+- Recall floors kept on purpose: Cloudflare values need 40 or more characters
+  after the prefix (the documented body is 40 characters plus a checksum) and
+  `antiphon_cap_` needs 20 or more (the capability token is 43 characters); the
+  floors keep identifiers such as `cfut_name` readable. Near-miss tests pin both.
+- Retune two false positives (Fibery task 944): `url-credentials` leaves exact
+  upper-case documentation passwords (`PASS`, `PASSWORD`, `PASSWD`, `PWD`,
+  `SECRET`, `TOKEN`, `PASSPHRASE`) readable; bare `env-secret-assignment`
+  values on names ending `_DIRECTORY`, `_DIR`, `_FILE` or `_PATH` stay readable
+  only when the whole value is a path (`/`, `./`, `../` or `~/` lead; segments of
+  at most 32 characters of `[A-Za-z0-9_.@%:,-]`). A slash-led opaque value with
+  `+`, `=` or a longer segment is masked as under redact-v7.
+- Known limit, unchanged from redact-v7 and not handled by v8: a credential
+  split by a line break (plain, CRLF or backslash-newline) is not matched. v7
+  probe of wrapped `ghp_`, `glpat-`, JWT, `pypi-` and `AKIA` values: no marker,
+  both halves readable; wrapped `sk-` is masked only up to the break. The five
+  v8 rows behave the same.
+- fast-1 grows from 16 to 21 rows. The ordered descriptors, profile digests and
+  packaged identity change with the rules string.
+- The oracle is the pinned public redact-v7 reference plus a hash-pinned Python
+  overlay (`scripts/redact_v8_oracle.py`) written independently of the Go engine;
+  every campaign verifies both hashes. The differential generator draws every
+  twentieth case from the v8 shapes.
+- Shapes cross-checked against Betterleaks v1.10.1 `config/betterleaks.toml`
+  (MIT): Cloudflare `cf[ua]t_`, Gemini `AQ.` and the legacy GitLab `glcbt-`
+  job-token shape. See docs/THIRD-PARTY-NOTICES.md.
+- Qualification toolchain moved from Go 1.26.9 to 1.26.11 and from Node 24.18.1
+  to 26.13.1; TypeScript stays 6.0.3. The 0.4.2 artifacts keep their recorded
+  build provenance (Go 1.26.9 at 06b9afb).
+- Document the consumer-facing changes since interface draft 4 (context
+  narrowing, 63-observation cap with a leading metadata_incomplete, total worker
+  loss answering busy then unavailable) in docs/SERVE.md (F8).
+
 ## 0.4.2 (unreleased)
 
 - Add a socket-activated, supervised native service and keyless Python/Node/Go clients.
 - Continue original consumer content on failure and emit metadata-only CloudEvents locally.
 - Bind full-1 profile identity and full HMAC observations to actually applied redactions.
 - Harden existing key-file loading and fixture Git-index isolation at their next-core-touch trigger.
+- Document the consumer-facing changes since interface draft 4 (context narrowing, 63-observation cap with leading metadata_incomplete, total-worker-loss busy/unavailable) in docs/SERVE.md.
 
 ## Unreleased
 

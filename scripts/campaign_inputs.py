@@ -1,9 +1,40 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Michel Tomas
 
-"""Unchanged deterministic corpus and fuzz materialization shared by oracle runners."""
+"""Deterministic corpus and fuzz materialization shared by oracle runners.
+
+redact-v8: every 20th differential case (i % 20 == 3) is replaced by a variant
+of the v8 shape rows, drawn from a private generator so the other cases keep
+their redact-v7 draws.
+"""
 import json
+import random
 TEXT_CAP = 65536
+V8_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+V8_ALNUM = V8_B64[:-2]
+
+
+def v8_text(i):
+    rng = random.Random(0xCA68 * 100003 + i)
+    walk = lambda n, alphabet=V8_B64: "".join(rng.choice(alphabet) for _ in range(n))
+    threshold = rng.choice((-1, 0, 0, 1, 5))
+    kind = rng.randrange(7)
+    if kind == 0:  # github stateless: id segment, 2..4 dotted segments
+        token = "ghs_" + walk(rng.choice((1, 7, 40, 41))) + "".join("." + walk(max(1, 16 + threshold + rng.choice((0, 0, 300)))) for _ in range(rng.randrange(1, 5)))
+    elif kind == 1:  # gitlab job token, legacy or JWT-like
+        token = "glcbt-" + walk(max(1, 20 + threshold)) + "".join("." + walk(rng.randrange(1, 60)) for _ in range(rng.choice((0, 2))))
+    elif kind == 2:
+        token = rng.choice(("cfast_", "cfut_", "cfat_", "cfzt_")) + walk(max(1, 40 + threshold + rng.choice((0, 8))), rng.choice((V8_ALNUM, V8_B64)))
+    elif kind == 3:
+        token = rng.choice(("AQ.", "AQ.Ab8RN6", "AQ")) + walk(max(1, 50 + threshold))
+    elif kind == 4:
+        token = "antiphon_cap_" + walk(max(1, 20 + threshold + rng.choice((0, 23))))
+    elif kind == 5:
+        token = rng.choice(("sk-ant-usr-", "sk-ant-svc-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-svcacct-", "sk-proj-")) + walk(rng.choice((20, 40, 95)))
+    else:  # task 944 shapes
+        token = rng.choice(("--setenv=CREDENTIALS_DIRECTORY=/run/credentials/", "MY_DIR=./", "TOKEN_FILE=~/", "http://USER:PASS@", "http://USER:PASSWORD@", "ftp://u:" + walk(9) + "@")) + walk(rng.randrange(1, 12), V8_ALNUM)
+    wrapper = rng.choice(("{}", "x {} y", "{}.", "({})", '"{}"', '{{"note":"{}","n":1}}', "Authorization: Bearer {}", "https://h.example/p?ref={}&a=1", "MY_VALUE={}", "MY_API_TOKEN={}", "{}-", "{}_", "{}\u03b1", "\u03b1{}", "_{}"))
+    return wrapper.replace("{}", token) if "{{" not in wrapper else wrapper.replace("{{", "{").replace("}}", "}").replace("{}", token)
 
 def materialize(seed):
     if "input" in seed:
@@ -50,6 +81,8 @@ def generate(rng, i, corpus_inputs):
     else:
         alphabet = "abcDEF019_.-=:;()[]{}'\"\\ \t\nαſKıİ"
         text = "".join(rng.choice(alphabet) for _ in range(rng.randrange(1, 256)))
+    if i % 20 == 3:
+        text = v8_text(i)
     if i % 137 == 0:
         text += "\n" + "token_ids " * 256
     assert len(text.encode()) <= TEXT_CAP

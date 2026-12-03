@@ -32,10 +32,8 @@ def run(output, reference):
     pins = json.loads((ROOT / "docs/UPSTREAM.json").read_text())
     reference = reference or ROOT / "tmp/fixtures/redact-v7-reference.py"
     assert hashlib.sha256(reference.read_bytes()).hexdigest() == pins["reference_sha256"], "reference mismatch"
-    spec = importlib.util.spec_from_file_location("caviar_diff_reference", reference)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    from oracle_loader import load
+    module = load(pins, "caviar_diff_reference", reference)
     package = Path(sys.modules["caviar_redact"].__file__).resolve().parent
     assert package.is_relative_to(ROOT / "tmp/delivery-work/installed"), "installed wheel required"
     identity = _manifest_identity(json.loads((package / "_bin/manifest.json").read_text()))
@@ -87,6 +85,7 @@ def run(output, reference):
         result = {"seed": SEED, "cases": comparisons // 4, "comparisons": comparisons,
                   "differences": differences, "input_sha256": stream_digest.hexdigest(),
                   "identity": identity, "reference_sha256": pins["reference_sha256"],
+                  "oracle_overlay_sha256": pins["oracle_overlay_sha256"],
                   "binding_path": str(package.relative_to(ROOT)), "text_cap": TEXT_CAP, "tree_depth_cap": 32,
                   "artifact_hashes": {name: hashlib.sha256((package / name).read_bytes()).hexdigest()
                       for name in FILES}}

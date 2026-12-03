@@ -37,7 +37,7 @@ def verify():
         assert hashlib.sha256(raw).hexdigest()==receipt['qualification'][kind]['sha256']
         q=json.loads(raw)
         assert q['qualification_generator_sha256']==hashlib.sha256((ROOT/'scripts/qualify_node.mjs').read_bytes()).hexdigest()
-        assert q['node']=='v24.18.1' and q['comparisons']==count and not q['mismatches']
+        assert q['node']=='v26.13.1' and q['comparisons']==count and not q['mismatches']
         assert q['artifact_hashes']==artifact['members']
         assert q['package_name']==artifact['package_name'] and q['package_version']==artifact['version'] and q['worker_release']==artifact['worker_release']
         assert q['identity']=={'protocol':1,'release':artifact['worker_release'],'source':pins['source'],'rules':pins['rules'],'corpus':pins['corpus_sha256']}

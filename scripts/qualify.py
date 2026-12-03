@@ -44,10 +44,8 @@ def run(args):
     seeds = [json.loads(line) for line in raw.splitlines() if line]
     if len(seeds) != counts["seeds"]:
         raise SystemExit("Corpus count mismatch")
-    spec = importlib.util.spec_from_file_location("caviar_qualification_reference", reference_path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    from oracle_loader import load
+    module = load(provenance, "caviar_qualification_reference", reference_path)
     # Synthetic qualification key shared with Caviar's native corpus gate.
     key = bytes(range(32))
     references = {False: module.Redactor(), True: module.Redactor(key=key)}
@@ -58,6 +56,7 @@ def run(args):
     result = {"artifact_hashes": artifacts,
               "wheel_sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
               "identity": identity, "reference_sha256": provenance["reference_sha256"],
+              "oracle_overlay_sha256": provenance["oracle_overlay_sha256"],
               "python": platform.python_version(), "platform": platform.platform(),
               "binding_path": str(package_dir.relative_to(ROOT)),
               "samples_per_row": args.samples, "warmups": 1, "cases": 0,

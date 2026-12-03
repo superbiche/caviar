@@ -26,6 +26,7 @@ def verify_oracle(path, pins):
     meta = json.loads(path.with_suffix('.meta.json').read_text())
     assert meta['oracle_python'].startswith('3.14.') and meta['oracle_implementation'] == 'cpython'
     assert meta['reference_sha256'] == pins['reference_sha256'] and meta['corpus_sha256'] == pins['corpus_sha256']
+    assert meta['oracle_overlay_sha256'] == pins['oracle_overlay_sha256'] == digest(ROOT / 'scripts/redact_v8_oracle.py')
     assert meta['generator_sha256'] == digest(ROOT / 'scripts/campaign_inputs.py')
     assert meta['sha256'] == digest(path)
     kind = meta['kind']

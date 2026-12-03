@@ -16,7 +16,7 @@ class RealServeTests(unittest.TestCase):
     def test_real_activation_health_redaction_and_reuse(self):
         with ServeHarness() as harness, Client.from_socket(harness.socket_path) as client:
             began=time.monotonic()
-            self.assertEqual(client.health()["rules"],"redact-v7")
+            self.assertEqual(client.health()["rules"],"redact-v8")
             self.assertLess(time.monotonic()-began,2)
             generation=client.generation
             value=hashlib.sha256(b"caviar-real-socket-witness").hexdigest()[:40]

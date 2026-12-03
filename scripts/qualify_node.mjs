@@ -15,7 +15,7 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 async function digest(path) { const h=createHash('sha256'); for await(const chunk of createReadStream(path))h.update(chunk);return h.digest('hex'); }
 const pins=JSON.parse(readFileSync('docs/UPSTREAM.json'));
 const meta=JSON.parse(readFileSync(oraclePath.replace(/\.jsonl$/,'.meta.json')));
-if(meta.sha256!==await digest(oraclePath) || meta.reference_sha256!==pins.reference_sha256 || meta.corpus_sha256!==pins.corpus_sha256 || !meta.oracle_python.startsWith('3.14.'))throw new Error('oracle pin mismatch');
+if(meta.sha256!==await digest(oraclePath) || meta.reference_sha256!==pins.reference_sha256 || meta.corpus_sha256!==pins.corpus_sha256 || meta.oracle_overlay_sha256!==pins.oracle_overlay_sha256 || !meta.oracle_python.startsWith('3.14.'))throw new Error('oracle pin mismatch');
 if(meta.generator_sha256!==sha(readFileSync('scripts/campaign_inputs.py')))throw new Error('generator pin mismatch');
 const identity=JSON.parse(readFileSync(packageDir+'/_bin/manifest.json')).identity;
 const packageMeta=JSON.parse(readFileSync(packageDir+'/package.json'));

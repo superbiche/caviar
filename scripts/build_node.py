@@ -55,7 +55,7 @@ def build():
     artifact = ROOT / ('dist/superbiche-private-caviar-' + package_version + '.tgz')
     with artifact.open('wb') as out, gzip.GzipFile(filename='', mode='wb', fileobj=out, mtime=0) as compressed:
         compressed.write(payload.getvalue())
-    receipt = {'package_name': package['name'], 'artifact_file': artifact.name, 'version': package_version, 'worker_release': version, 'node': 'v24.18.1', 'artifact_sha256': hashlib.sha256(artifact.read_bytes()).hexdigest(),
+    receipt = {'package_name': package['name'], 'artifact_file': artifact.name, 'version': package_version, 'worker_release': version, 'node': 'v26.13.1', 'artifact_sha256': hashlib.sha256(artifact.read_bytes()).hexdigest(),
                'worker_sha256': pins['sha256'], 'manifest_sha256': hashlib.sha256(manifest).hexdigest(),
                'members': {n: hashlib.sha256(b).hexdigest() for n, b in members.items()}}
     work = ROOT / 'tmp/ts'; work.mkdir(parents=True, exist_ok=True)
