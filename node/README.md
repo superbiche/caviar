@@ -1,8 +1,8 @@
 # Caviar for Node and TypeScript
 
-0.5.0-rc.1 is a release candidate; installed qualification and review are pending its publication.
+0.5.0 is the stable promotion of the qualified 0.5.0-rc.1; installed qualification and the promotion delta review are pending its publication.
 
-The local `@superbiche-private/caviar` 0.5.0-rc.1 package supports Node >=24 on Linux/x64,
+The local `@superbiche-private/caviar` 0.5.0 package supports Node >=24 on Linux/x64,
 qualified on Node 26.13.1. It embeds exactly the static worker and manifest
 from the qualified Python 0.5.0 wheel, uses no runtime npm dependencies, and
 implements the same [framed protocol](../docs/PROTOCOL.md). No rule port or

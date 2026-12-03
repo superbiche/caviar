@@ -103,7 +103,7 @@ streams are byte-identical.
 
 ## Node/TypeScript preparation
 
-The local Node package is aligned at 0.5.0-rc.1 (worker release 0.5.0) and supports Node >=24 on Linux/x64,
+The local Node package is aligned at 0.5.0 (worker release 0.5.0) and supports Node >=24 on Linux/x64,
 qualified on installed Node 26.13.1. The build uses Node's built-in TypeScript
 type erasure, requires no fetched build tool or runtime dependency, and copies
 worker/manifest bytes from the exact Python wheel. Type declarations are checked
@@ -111,7 +111,7 @@ with installed TypeScript 6.0.3. Earlier Node versions are not qualified.
 
 `make build-python` builds the wheel without requiring Node; `make build-node`
 builds the Node artifact from an existing exact wheel. Aggregate `make build`
-builds both wheel and deterministic `dist/superbiche-private-caviar-0.5.0-rc.1.tgz`;
+builds both wheel and deterministic `dist/superbiche-private-caviar-0.5.0.tgz`;
 `make test` includes the existing Python/native gates and source Node lifecycle
 and declaration tests. Those source tests are preparation, not installed evidence.
 The package API and event-loop deadline limitation are in `node/README.md`.
@@ -155,7 +155,7 @@ Go binaries or probes that spawn the worker. Normal host exit cleanup, stopped
 worker deadlines, parallel progress and /proc executable leak checks are part
 of the lifecycle suite. Public publication and consumer adoption remain separate.
 
-The npm package version 0.5.0-rc.1 is distinct from `workerRelease` 0.5.0:
+The npm package version 0.5.0 equals `workerRelease` 0.5.0:
 only the worker field binds the manifest/ready identity. Private qualification
 prereleases rc.1/rc.2 remain immutable. The coordinator publishes the frozen
 stable artifact; one exact Safe install with `--ignore-scripts` and full installed

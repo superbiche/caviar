@@ -1,7 +1,7 @@
 {
   "node": "v26.13.1",
   "package_name": "@superbiche-private/caviar",
-  "package_version": "0.5.0-rc.1",
+  "package_version": "0.5.0",
   "worker_release": "0.5.0",
   "identity": {
     "protocol": 1,
@@ -11,8 +11,8 @@
     "corpus": "d17eb1da7ef35fb4c10a9021357576c66443da897a43cef3fc3a58d18d962e67"
   },
   "artifact_hashes": {
-    "package.json": "981f670f6b64ed7082b6eb68b70c8cdd5472ac65d4c3bcd557e2debbd2ebf634",
-    "README.md": "71495799229ea4ac34d4a5b1d1c84f82ce5f34033e84c7153a1058d6e107c8f8",
+    "package.json": "23c564a430e67387fc213ec0d68c222e173be45c3ec93a99cdad0c578d148612",
+    "README.md": "755b90f6158848c06f5a6a457dcf6281512226bfec9d1ce24d45c237236498ab",
     "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
     "THIRD-PARTY-NOTICES.md": "76b95499f139acbb39d049968bd7864c871eb6bbdea4326d37161b36cfe740f0",
     "src/index.ts": "dd32c14e368829a0ceb277bc6360415ed40fed248bba313eb69398ccdd80e222",
