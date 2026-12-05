@@ -39,14 +39,13 @@ def verify(root=ROOT):
     for name, expected in pins["runtime_files"].items():
         assert hashlib.sha256((root / "redact" / name).read_bytes()).hexdigest() == expected, "runtime provenance mismatch"
     assert hashlib.sha256((root / "LICENSE").read_bytes()).hexdigest() == pins["license_sha256"], "license mismatch"
-    assert hashlib.sha256((root / "scripts/redact_v8_oracle.py").read_bytes()).hexdigest() == pins["oracle_overlay_sha256"], "oracle overlay mismatch"
     try:
         from .fixtures import verify as verify_fixture
     except ImportError:
         from fixtures import verify as verify_fixture
     for name, pin in (("corpus", "corpus_sha256"), ("reference", "reference_sha256")):
-        metadata = json.loads((root / ("fixtures/redact-v7." + name + ".manifest.json")).read_text())
-        raw = verify_fixture(root / ("fixtures/redact-v7." + name + ".b85"), metadata)
+        metadata = json.loads((root / ("fixtures/redact-v8." + name + ".manifest.json")).read_text())
+        raw = verify_fixture(root / ("fixtures/redact-v8." + name + ".b85"), metadata)
         assert hashlib.sha256(raw).hexdigest() == pins[pin], "published input mismatch"
     match = re.search(r'const RulesVersion = "([^"\n]+)"', (root / "redact/redact.go").read_text())
     assert match and match.group(1) == pins["rules"], "RulesVersion mismatch"

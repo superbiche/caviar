@@ -15,7 +15,7 @@ from unittest import mock
 from caviar_redact import Client, CaviarError, max_value_bytes
 from caviar_redact import socket_client as transport
 
-IDENTITY = {"release": "0.5.0", "rules": "redact-v8", "source": "a" * 40, "corpus": "b" * 64}
+IDENTITY = {"release": "0.5.1", "rules": "redact-v8", "source": "a" * 40, "corpus": "b" * 64}
 RULE_PROFILE = {"name": "full-1", "digest": "c" * 64}
 MANIFEST = {"rule_profiles": {"full-1": RULE_PROFILE["digest"]}}
 

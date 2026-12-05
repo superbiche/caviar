@@ -24,7 +24,6 @@ def verify():
         assert current['kind'] == kind
         assert current['oracle_python'].startswith('3.14.') and current['oracle_implementation'] == 'cpython'
         assert current['reference_sha256'] == pins['reference_sha256'] and current['corpus_sha256'] == pins['corpus_sha256']
-        assert current['oracle_overlay_sha256'] == pins['oracle_overlay_sha256'] == hashlib.sha256((ROOT / 'scripts/redact_v8_oracle.py').read_bytes()).hexdigest()
         assert current['generator_sha256'] == hashlib.sha256((ROOT / 'scripts/campaign_inputs.py').read_bytes()).hexdigest()
     corpus_oracles, diff_oracles, input_streams = set(), set(), set()
     for minor, files in matrix['targets'].items():

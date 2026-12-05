@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url';
 const {Client, Pool, expectedIdentity, maxValueBytes, serverBinary, IncidentWriter} = await import(pathToFileURL((process.env.CAVIAR_NODE_PACKAGE ?? new URL('..', import.meta.url).pathname) + '/lib/index.js'));
 const path = process.argv[2];
 const identity = await expectedIdentity();
-assert.equal(identity.release, '0.5.0');
+assert.equal(identity.release, '0.5.1');
 assert(Object.isFrozen(identity));
 assert((await serverBinary()).endsWith('caviar-redact-worker'));
 assert(maxValueBytes() < 2 ** 21 && maxValueBytes() > 2000000);

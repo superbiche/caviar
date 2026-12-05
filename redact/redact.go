@@ -10,8 +10,8 @@
 // gitlab-job-token before jwt; cloudflare-token, gemini-auth-key and
 // antiphon-capability-token after grafana-token), a template exemption for
 // url-credentials passwords and a path-value exemption for bare
-// env-secret-assignment values on directory/file names. scripts/redact_v8_oracle.py
-// is their independent executable statement.
+// env-secret-assignment values on directory/file names. The published
+// redact-v8 public reference is their executable statement.
 //
 // A match is replaced by "[REDACTED:<rule>:<hash8>]" where hash8 is the first
 // 8 hex chars of HMAC-SHA256(key, secret) (plain SHA-256 without a key) —
@@ -1419,7 +1419,10 @@ var (
 	scanAwsAccessKey = newCandidateScan(candidateSpec{body: `(?:AKIA|ASIA)([0-9A-Z]{16})`, needles: []string{"AKIA", "ASIA"}, wordStart: true, wordEnd: true, tailGroup: 1, tailMin: 16})
 	// redact-v8 shape rows. Each ends at the maximal run of its alphabet (a
 	// negative lookahead in the reference), so no trailing boundary is evaluated.
-	scanGithubStatelessToken  = newCandidateScan(candidateSpec{body: `ghs_[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+){2,}`, needles: []string{"ghs_"}, wordStart: true})
+	// github-stateless-token skips the base64url run of a failed start: its
+	// first segment must end where that run ends (the next byte is the `.`),
+	// so a later start in the run fails the same way (P4, perf-73).
+	scanGithubStatelessToken  = newCandidateScan(candidateSpec{body: `ghs_[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+){2,}`, needles: []string{"ghs_"}, wordStart: true, failSkipsRun: true})
 	scanGitlabJobToken        = newCandidateScan(candidateSpec{body: `glcbt-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*`, needles: []string{"glcbt-"}, wordStart: true, backoff: gitlabInstancePrefixStart})
 	scanCloudflareToken       = newCandidateScan(candidateSpec{body: `cf(?:ast|ut|at|k)_[A-Za-z0-9_-]{40,}`, needles: []string{"cfast_", "cfut_", "cfat_", "cfk_"}, wordStart: true})
 	scanGeminiAuthKey         = newCandidateScan(candidateSpec{body: `AQ\.[A-Za-z0-9_-]{50,}`, needles: []string{"AQ."}, wordStart: true})

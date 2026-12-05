@@ -30,7 +30,7 @@ def run(args):
     if not args.source_probe and not package.is_relative_to(ROOT/'tmp/delivery-work/installed'):
         raise ValueError('installed binding required')
     pins=json.loads((ROOT/'docs/UPSTREAM.json').read_text())
-    reference=ROOT/'tmp/fixtures/redact-v7-reference.py'
+    reference=ROOT/'tmp/fixtures/redact-v8-reference.py'
     raw=(ROOT/pins['corpus_fixture']).read_bytes()
     assert hashlib.sha256(raw).hexdigest()==pins['corpus_sha256']
     assert hashlib.sha256(reference.read_bytes()).hexdigest()==pins['reference_sha256']
@@ -40,7 +40,7 @@ def run(args):
     oracle=module.Redactor(key=key) if args.profile=="full-1" else fast_oracle(module,key)
     cases=0
     result={'scope':'source-probe' if args.source_probe else 'installed','transport':'egress-socket-1','profile':args.profile,
-            'python':platform.python_version(),'identity':dict(expected_identity()),'reference_sha256':pins['reference_sha256'],'oracle_overlay_sha256':pins['oracle_overlay_sha256'],
+            'python':platform.python_version(),'identity':dict(expected_identity()),'reference_sha256':pins['reference_sha256'],
             'corpus_sha256':pins['corpus_sha256'],'artifact_hashes':{n:hashlib.sha256((package/n).read_bytes()).hexdigest() for n in FILES},
             'fast_oracle_sha256':hashlib.sha256((ROOT/'scripts/fast_profile_oracle.py').read_bytes()).hexdigest(),
             'generator_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'samples_per_row':args.samples,

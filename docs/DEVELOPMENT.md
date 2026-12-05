@@ -9,15 +9,15 @@ under ignored `tmp/`:
 python3 scripts/prepare.py
 ```
 
-This materializes the 598-seed redact-v7 corpus (redact-v8 keeps it as the public input and adds the hash-pinned `scripts/redact_v8_oracle.py` overlay), its Python reference, and the
+This materializes the 675-seed published redact-v8 public corpus (`redact-v8-corpus-public-20261204.jsonl`), its public Python reference (the oracle, hash-pinned; no overlay since 0.5.1), and the
 supplementary profile URI witness from its own hash-pinned encoded fixture. An
 existing altered output, invalid hash, gzip header fields, extra member,
 noncanonical encoding, excessive size, traversal or symlink refuses. Never
 commit plaintext or print fixture values.
 
 Native gates use the complete corpus, including every perf seed (median of 30
-calls after warmup). Installed qualification covers 1,336 comparisons in
-plain/keyed text/structured modes and 326 full-route P4 rows. The deterministic
+calls after warmup). Installed qualification covers 1,494 comparisons in
+plain/keyed text/structured modes and 354 full-route P4 rows. The deterministic
 differential campaign uses seed `0xCA6106`, 10,000 cases and 40,000 comparisons.
 
 The offline build requires the exact installed Go 1.26.11-X:nodwarf5 Linux/amd64
@@ -53,7 +53,7 @@ vulnerability reporting channel must be enabled before a public push or tag.
 
 ## Python compatibility qualification
 
-Build with the qualified CPython 3.14 backend. The 0.5.0 wheel supports
+Build with the qualified CPython 3.14 backend. The 0.5.1 wheel supports
 CPython 3.12, 3.13 and 3.14 on Linux/amd64. `make build` performs the offline
 build; `make test` prepares the pinned fixtures, verifies provenance, runs
 `go test` and `go vet`, and runs unittest discovery using `PYTHON` and the
@@ -67,7 +67,7 @@ runs `scripts/qualify_compat.py` against its installed wheel and these same
 expectations. No reference is imported into the target interpreter; oracle
 preparation and parsing stay outside full-route P4 timings.
 
-Each minor needs its own lifecycle, 1,336 parity, 326 P4 and 40,000 differential
+Each minor needs its own lifecycle, 1,494 parity, 354 P4 and 40,000 differential
 comparison receipts. Do not lower Requires-Python on the existing 0.3.0 wheel
 or advertise a target that failed qualification. Publication needs independent
 review and its own approval; consumer adoption remains separately owned.
@@ -103,7 +103,7 @@ streams are byte-identical.
 
 ## Node/TypeScript preparation
 
-The local Node package is aligned at 0.5.0 (worker release 0.5.0) and supports Node >=24 on Linux/x64,
+The local Node package is aligned at 0.5.1 (worker release 0.5.1) and supports Node >=24 on Linux/x64,
 qualified on installed Node 26.13.1. The build uses Node's built-in TypeScript
 type erasure, requires no fetched build tool or runtime dependency, and copies
 worker/manifest bytes from the exact Python wheel. Type declarations are checked
@@ -111,7 +111,7 @@ with installed TypeScript 6.0.3. Earlier Node versions are not qualified.
 
 `make build-python` builds the wheel without requiring Node; `make build-node`
 builds the Node artifact from an existing exact wheel. Aggregate `make build`
-builds both wheel and deterministic `dist/superbiche-private-caviar-0.5.0.tgz`;
+builds both wheel and deterministic `dist/superbiche-private-caviar-0.5.1.tgz`;
 `make test` includes the existing Python/native gates and source Node lifecycle
 and declaration tests. Those source tests are preparation, not installed evidence.
 The package API and event-loop deadline limitation are in `node/README.md`.
@@ -137,7 +137,7 @@ node scripts/qualify_node.mjs "$PWD/tmp/delivery-work/installed/node/node_module
 ```
 
 The drivers stream expectations and never print payload values. Corpus runs
-1,336 comparisons and every one of 326 P4 rows, one warmup then median of 30
+1,494 comparisons and every one of 354 P4 rows, one warmup then median of 30
 full-route calls. Differential runs 10,000 deterministic cases / 40,000
 comparisons. Run `python3 scripts/finalize_node.py` to bind `docs/node-results.json` to the
 exact rebuilt tarball/member hashes, both campaign result hashes and installed
@@ -155,9 +155,36 @@ Go binaries or probes that spawn the worker. Normal host exit cleanup, stopped
 worker deadlines, parallel progress and /proc executable leak checks are part
 of the lifecycle suite. Public publication and consumer adoption remain separate.
 
-The npm package version 0.5.0 equals `workerRelease` 0.5.0:
+The npm package version 0.5.1 equals `workerRelease` 0.5.1:
 only the worker field binds the manifest/ready identity. Private qualification
 prereleases rc.1/rc.2 remain immutable. The coordinator publishes the frozen
 stable artifact; one exact Safe install with `--ignore-scripts` and full installed
 requalification precedes the normal commit and promotion delta review. Consumers
 adopt only after that review. No public npm action is part of this slice.
+
+## Linear time (P4) and the redact-v8 perf tier
+
+Every row and locator scan must take time linear in the input (redact-v8 P4
+statement 2). `redact/linear_test.go` runs adversarial runs of every row's
+candidate prefix and near miss at 40 KB and 300 KB in both profiles and fails
+on a 300 KB call over 2 s or on superlinear growth;
+`CAVIAR_LINEAR_REPORT=1 go test ./redact -run TestLinearAdversarialRuns -v`
+prints the growth table and `CAVIAR_LINEAR_REPORT=2` the costliest row per
+case. A row whose regex is matched anchored at each candidate must not let a
+failed start re-read the run a later start reads: `github-stateless-token`
+skips the failed start's base64url run (`failSkipsRun`), as `jwt` does. The
+published reference applies the same row from its `\bghs_` locator.
+
+## Contract inputs
+
+Since 0.5.1 the inputs are the published redact-v8 public pair (`~/.agents`
+commit `2c7445f`): corpus `d7c15c06…` (675 seeds, 157 perf, 27 `exact`
+whole-span seeds) and reference `1e001e82…`, encoded under `fixtures/` and
+pinned in `docs/UPSTREAM.json`. The packaged identity's `corpus` is the v8
+public corpus. The v7 public pair and the 0.5.0 v8 overlay
+(`scripts/redact_v8_oracle.py`) are retired; nothing reads them. The Go corpus
+gate enforces the `exact` assertion. A later contract version changes the
+same places together: the encoded fixtures and manifests, `docs/UPSTREAM.json`
+(`corpus_sha256`, `reference_sha256`, `corpus_fixture`, `corpus_counts`,
+`public_inputs`, `contract_commit`, `spec_sha256`), `egress/identity.go`,
+`redact/corpus_test.go` (pin and counts) and every installed receipt.

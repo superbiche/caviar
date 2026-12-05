@@ -15,7 +15,7 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 async function digest(path) { const h=createHash('sha256'); for await(const chunk of createReadStream(path))h.update(chunk);return h.digest('hex'); }
 const pins=JSON.parse(readFileSync('docs/UPSTREAM.json'));
 const meta=JSON.parse(readFileSync(oraclePath.replace(/\.jsonl$/,'.meta.json')));
-if(meta.sha256!==await digest(oraclePath) || meta.reference_sha256!==pins.reference_sha256 || meta.corpus_sha256!==pins.corpus_sha256 || meta.oracle_overlay_sha256!==pins.oracle_overlay_sha256 || !meta.oracle_python.startsWith('3.14.'))throw new Error('oracle pin mismatch');
+if(meta.sha256!==await digest(oraclePath) || meta.reference_sha256!==pins.reference_sha256 || meta.corpus_sha256!==pins.corpus_sha256 || !meta.oracle_python.startsWith('3.14.'))throw new Error('oracle pin mismatch');
 if(meta.generator_sha256!==sha(readFileSync('scripts/campaign_inputs.py')))throw new Error('generator pin mismatch');
 const identity=JSON.parse(readFileSync(packageDir+'/_bin/manifest.json')).identity;
 const packageMeta=JSON.parse(readFileSync(packageDir+'/package.json'));
@@ -49,5 +49,5 @@ try {
   result.p4_over_budget=result.p4_rows.filter(r=>r.ratio>1).map(({id,mode,keyed,ratio})=>({id,mode,keyed,ratio}));
   writeFileSync(output,JSON.stringify(result,null,2)+'\n');
 }
-if(result.comparisons!==meta.records || result.mismatches.length || result.p4_over_budget.length || (meta.kind==='corpus'&&result.p4_rows.length!==326))throw new Error('incomplete or over-budget Node qualification');
+if(result.comparisons!==meta.records || result.mismatches.length || result.p4_over_budget.length || (meta.kind==='corpus'&&result.p4_rows.length!==pins.corpus_counts.p4_rows))throw new Error('incomplete or over-budget Node qualification');
 console.log(JSON.stringify({kind:meta.kind,comparisons:result.comparisons,mismatches:0,p4_rows:result.p4_rows.length,worst_ratio:result.worst_ratio}));

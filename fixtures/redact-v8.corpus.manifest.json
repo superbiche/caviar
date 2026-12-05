@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "encoding": "gzip-base85-v1",
+  "encoded_sha256": "0a95a717009c298747ec4c8b386a146726457862fb11219c4a3599ad6b75537e",
+  "decoded_sha256": "d7c15c06d83c1dfddf671b81f8dead14faac7b30fe33e10aed11ab32f6d37533",
+  "decoded_bytes": 212412,
+  "seeds": 675
+}

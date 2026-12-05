@@ -221,6 +221,12 @@ type candidateScan struct {
 	tailMin   int
 	ends      func(s string, m []int) []int // irregular rows: explicit candidate ends, longest first (overrides tailGroup)
 	backoff   func(s string, f int) int     // rows with an optional prefix before the needle: the match start for a needle at f (f when none)
+	// failSkipsRun: after a failed attempt the search resumes after the
+	// base64url run containing the candidate. Sound only for a row whose
+	// needle and first variable segment lie in that run and whose match must
+	// leave the run at its end (a later start in the run has a shorter first
+	// segment and the same continuation, so it fails identically); P4.
+	failSkipsRun bool
 }
 
 type candidateSpec struct {
@@ -233,6 +239,8 @@ type candidateSpec struct {
 	tailMin   int
 	ends      func(s string, m []int) []int
 	backoff   func(s string, f int) int
+	// failSkipsRun: see candidateScan.
+	failSkipsRun bool
 }
 
 func newCandidateScan(sp candidateSpec) *candidateScan {
@@ -251,6 +259,8 @@ func newCandidateScan(sp candidateSpec) *candidateScan {
 		tailMin:   sp.tailMin,
 		ends:      sp.ends,
 		backoff:   sp.backoff,
+
+		failSkipsRun: sp.failSkipsRun,
 	}
 }
 
@@ -377,6 +387,12 @@ func (sc *candidateScanner) search(pos int) []int {
 				m[0] = pos
 			}
 			return m
+		}
+		if sc.spec.failSkipsRun {
+			if run := matchAt(b64URLRun, sc.s, c); run != nil {
+				pos = run[1] // P4: every later start inside the run fails the same way
+				continue
+			}
 		}
 		sc.loc.skip(which)
 	}

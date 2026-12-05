@@ -22,7 +22,7 @@ def write_results(output, kind):
         raise ValueError('canonical oracle requires CPython 3.14')
     prepare()
     pins = json.loads((ROOT / 'docs/UPSTREAM.json').read_text())
-    reference = ROOT / 'tmp/fixtures/redact-v7-reference.py'
+    reference = ROOT / 'tmp/fixtures/redact-v8-reference.py'
     corpus = ROOT / pins['corpus_fixture']
     assert hashlib.sha256(reference.read_bytes()).hexdigest() == pins['reference_sha256']
     raw = corpus.read_bytes()
@@ -76,7 +76,6 @@ def write_results(output, kind):
     meta = {'kind': kind, 'records': count, 'oracle_python': platform.python_version(),
             'oracle_implementation': sys.implementation.name,
             'reference_sha256': pins['reference_sha256'], 'corpus_sha256': pins['corpus_sha256'],
-            'oracle_overlay_sha256': pins['oracle_overlay_sha256'],
             'seed': SEED if kind == 'differential' else None,
             'generator_sha256': hashlib.sha256((ROOT / 'scripts/campaign_inputs.py').read_bytes()).hexdigest(),
             'sha256': digest(output)}

@@ -1,6 +1,35 @@
 # Changelog
 
-## 0.5.0 (unreleased; npm candidate 0.5.0-rc.1)
+## 0.5.1
+
+- Fix: 0.5.0 has a known superlinear path. Redacting text that holds a long run
+  of word-boundary `ghs_` starts with no dots (for example `-ghs_AAAAAAAA`
+  repeated) takes time that grows faster than the square of its length: about
+  3 s for 40 KB and minutes for 300 KB. Under "redact or report, never
+  prevent", a scrub that runs past its deadline lets the original content
+  through with an incident, so on 0.5.0 that input is a leak path, not only a
+  latency. 0.5.1 scans `github-stateless-token` in linear time; the same input
+  takes well under 100 ms at 300 KB (bound 500 ms). Upgrade from 0.5.0.
+- Outputs are unchanged: every rule, marker and hit count is byte-identical to
+  0.5.0.
+- 0.5.1 is the first release that conforms to the published redact-v8 contract
+  (`~/.agents` `2c7445f`), its performance tier included: every one of the 157
+  perf seeds, `perf-73` among them, is within its bound. The packaged identity
+  changes: release 0.5.1, the core source tree, and `corpus`, which now names
+  the redact-v8 public corpus (`d7c15c06…`) instead of the redact-v7 one. The
+  rules string stays `redact-v8`. Consumers re-pin and run the v8 corpus in
+  their gate before pinning `redact: 8`.
+- Qualification now uses the published redact-v8 public reference as its
+  oracle; the 0.5.0 overlay over the v7 reference is retired. The Go corpus
+  gate runs the v8 corpus, including its `exact` whole-span assertion.
+- Every row is now covered by a linear-time regression test on adversarial
+  runs of its candidate prefix and near miss (`redact/linear_test.go`).
+- The wheel summary now says redact-v8 (0.5.0's still said redact-v7).
+- The Go egress client's packaged release now matches the worker release
+  (0.5.0's said `0.5.0rc1`, so a Go 0.5.0 client refused a 0.5.0 service with
+  `rules_mismatch`); a test binds the two.
+
+## 0.5.0
 
 - Rule table redact-v8, a rule identity change: consumers re-pin and requalify.
   Five distinctive-prefix rows join both profiles, each masking its whole span:
@@ -51,7 +80,7 @@
   narrowing, 63-observation cap with a leading metadata_incomplete, total worker
   loss answering busy then unavailable) in docs/SERVE.md (F8).
 
-## 0.4.2 (unreleased)
+## 0.4.2 (private registries only)
 
 - Add a socket-activated, supervised native service and keyless Python/Node/Go clients.
 - Continue original consumer content on failure and emit metadata-only CloudEvents locally.

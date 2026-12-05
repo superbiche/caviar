@@ -1,18 +1,18 @@
 {
   "node": "v26.13.1",
   "package_name": "@superbiche-private/caviar",
-  "package_version": "0.5.0",
-  "worker_release": "0.5.0",
+  "package_version": "0.5.1",
+  "worker_release": "0.5.1",
   "identity": {
     "protocol": 1,
-    "release": "0.5.0",
+    "release": "0.5.1",
     "rules": "redact-v8",
-    "source": "c8dd6b28962d13d169f727ee422ad95df4f56216",
-    "corpus": "d17eb1da7ef35fb4c10a9021357576c66443da897a43cef3fc3a58d18d962e67"
+    "source": "a441dff0b78532b268184648f58f056393614417",
+    "corpus": "d7c15c06d83c1dfddf671b81f8dead14faac7b30fe33e10aed11ab32f6d37533"
   },
   "artifact_hashes": {
-    "package.json": "23c564a430e67387fc213ec0d68c222e173be45c3ec93a99cdad0c578d148612",
-    "README.md": "755b90f6158848c06f5a6a457dcf6281512226bfec9d1ce24d45c237236498ab",
+    "package.json": "329d8f12f033f2e800f8b8c5c2c56ba0c41eac02aa831df74cf638e05e1a820d",
+    "README.md": "baa0824d21eb17da5ab50f0396c6afc654a1c65d0256eeb6adf334dc33710ad6",
     "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
     "THIRD-PARTY-NOTICES.md": "76b95499f139acbb39d049968bd7864c871eb6bbdea4326d37161b36cfe740f0",
     "src/index.ts": "dd32c14e368829a0ceb277bc6360415ed40fed248bba313eb69398ccdd80e222",
@@ -20,22 +20,21 @@
     "lib/incident_sink.js": "0f1f26051e049ed6dd326f6013ecc86bc450633e4b27f528db94da567e284e42",
     "lib/index.js": "9206b4815fbca3b86599f6c7135f5b2771f4f6ed1b6847bf46a5fcc0a66f101c",
     "lib/index.d.ts": "0a8974fe0d42e3ff5e0f7b181eb452fef98999f6c7ae4bb87beb92df50ce9ccf",
-    "_bin/caviar-redact-worker": "dabc47aacedd6eaa03eeafc4776350a982a7cca35d3fb75d1f42fdf2cc9c798b",
-    "_bin/manifest.json": "1e673938d6216009a218584d3083913dc8b2d5cf018ee78764ccc830fc566c48"
+    "_bin/caviar-redact-worker": "b01f549a012233f792dbc096f33667cd3e89e093cd60ffd81bba6da70ed7d123",
+    "_bin/manifest.json": "f7fd03aee0f58e2f12cbd7324d9b09f3cbe82fdeaf87fa4f5dc82c03a9fd0f67"
   },
   "package_path": "tmp/delivery-work/installed/node/node_modules/@superbiche-private/caviar",
-  "qualification_generator_sha256": "1fa0e6bcb48fa86fb431d6b60c8f93437e8e7d5496f9e865efd4f00e941f4228",
+  "qualification_generator_sha256": "819f9ba696a53e4fcb158ce1b90ed44c0eee95f9a898faf75c5291199aca6c36",
   "oracle": {
     "kind": "differential",
     "records": 40000,
     "oracle_python": "3.14.10",
     "oracle_implementation": "cpython",
-    "reference_sha256": "912dde200e9348bf6f548e99760e8c2a9f245ae0b17baa180663f50a0c82f507",
-    "corpus_sha256": "d17eb1da7ef35fb4c10a9021357576c66443da897a43cef3fc3a58d18d962e67",
-    "oracle_overlay_sha256": "7770b0725186b41a19c368512067fae158b6d0518a844366d996f2a1d203207e",
+    "reference_sha256": "1e001e827cc764bd5c8eea60babd0de07de2ec47ab7132e4b3374d99a8e53e4b",
+    "corpus_sha256": "d7c15c06d83c1dfddf671b81f8dead14faac7b30fe33e10aed11ab32f6d37533",
     "seed": 13263110,
     "generator_sha256": "314343284cd524e411a1c2430afeec2c743ad3f8a4fb14955a49ec8edeaafedd",
-    "sha256": "db6d4704eb68eae49c45c5953d6ddde923363a4677d0f459abf9351a3a5cf464"
+    "sha256": "c79eab324616675d45b39d86e5e05b410fa83064d57c9f5d551dc2a15799ed88"
   },
   "comparisons": 40000,
   "mismatches": [],

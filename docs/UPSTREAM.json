@@ -3,31 +3,30 @@
   "module": "github.com/superbiche/caviar",
   "source_kind": "git-tree",
   "source_path": "redact",
-  "source": "c8dd6b28962d13d169f727ee422ad95df4f56216",
+  "source": "a441dff0b78532b268184648f58f056393614417",
   "runtime_files": {
     "findings.go": "ff339b41f90efe728377e6a3c7683545d75812d26712a72a6f408b8e88865ef6",
-    "locate.go": "c3b925237192448bfdd6e348c2e70b7633ad16041c8b00728605b7ee2d8a709b",
+    "locate.go": "8567918e3a0be83efe9091e46677b211a91653edabee47760f71ff786f262927",
     "profiles.go": "1f3dc28baa81cb48badc3992f1f74b07f08e3c662e080cf3ac1355db65ee4462",
     "pyword_table.go": "95866ee260219e3d7b5de9fa016bc798b36f9ecd49453245aeb23a3c8a8dafe9",
-    "redact.go": "6777c991531f00d39b568a8dafe8551c16a352604903c32203a963e1fec91027"
+    "redact.go": "400ce3bb41afb1a9ee23afe4adb23a38afe0a9ce654974b37b8c21bb24981e38"
   },
   "license_sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
   "rules": "redact-v8",
-  "spec_sha256": "ced8fa576b7d917dc5dab373d56ac98ab4922e6a63d1043977cbaeee62337ba2",
-  "reference_sha256": "912dde200e9348bf6f548e99760e8c2a9f245ae0b17baa180663f50a0c82f507",
-  "corpus_sha256": "d17eb1da7ef35fb4c10a9021357576c66443da897a43cef3fc3a58d18d962e67",
-  "corpus_fixture": "tmp/fixtures/redact-v7-corpus.jsonl",
+  "spec_sha256": "cfecda0c51463d9a2b542cba405afbba64bf3a1bff6a0d15982f03e31957ab3e",
+  "reference_sha256": "1e001e827cc764bd5c8eea60babd0de07de2ec47ab7132e4b3374d99a8e53e4b",
+  "corpus_sha256": "d7c15c06d83c1dfddf671b81f8dead14faac7b30fe33e10aed11ab32f6d37533",
+  "corpus_fixture": "tmp/fixtures/redact-v8-corpus.jsonl",
   "corpus_format": "jsonl",
   "corpus_counts": {
-    "seeds": 598,
-    "parity_cases": 1336,
-    "p4_rows": 326
+    "seeds": 675,
+    "parity_cases": 1494,
+    "p4_rows": 354
   },
-  "contract_commit": "aeaed8e553278843b5f13d25cf82ed64ffdb4812",
+  "contract_commit": "2c7445fe5e1515dc3cfeb8c6d5b47b0828cb5089",
   "ancestor_core_tree": "a4cfcc0f95a8fe10fc85e3eb9c69b432418acc21",
   "public_inputs": {
-    "corpus": "redact-v7-corpus-public-20261012.jsonl",
-    "reference": "redact-v7-reference-public-20261012.py"
-  },
-  "oracle_overlay_sha256": "7770b0725186b41a19c368512067fae158b6d0518a844366d996f2a1d203207e"
+    "corpus": "redact-v8-corpus-public-20261204.jsonl",
+    "reference": "redact-v8-reference-public-20261204.py"
+  }
 }

@@ -72,7 +72,7 @@ Identity is `{release,rules,source,corpus}`; `rule_profile` is `{name,digest}`;
 of the canonical ordered descriptor in RULE-PROFILES.json. It includes the
 structured secret-object rule and full core source identity, so a rule/source
 change cannot reuse a profile digest. Key epoch and activation generation are
-excluded. Both full-1 and fast-1 are qualified together in each candidate (0.4.2, then 0.5.0);
+excluded. Both full-1 and fast-1 are qualified together in each candidate (0.4.2, 0.5.0, then 0.5.1);
 publication requires both-profile qualification and independent review closure.
 fast-1 selects the 20 ordered vendor-shaped rules (15 from redact-v7, 5 added
 by redact-v8) plus the existing env-secret-assignment row named in

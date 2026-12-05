@@ -1,15 +1,15 @@
 {
   "package_name": "@superbiche-private/caviar",
-  "artifact_file": "superbiche-private-caviar-0.5.0.tgz",
-  "version": "0.5.0",
-  "worker_release": "0.5.0",
+  "artifact_file": "superbiche-private-caviar-0.5.1.tgz",
+  "version": "0.5.1",
+  "worker_release": "0.5.1",
   "node": "v26.13.1",
-  "artifact_sha256": "b33e36c03cf39fe8f9776f5ba81153f9a98764a13e61a8fca5e052b43bc8e6dc",
-  "worker_sha256": "dabc47aacedd6eaa03eeafc4776350a982a7cca35d3fb75d1f42fdf2cc9c798b",
-  "manifest_sha256": "1e673938d6216009a218584d3083913dc8b2d5cf018ee78764ccc830fc566c48",
+  "artifact_sha256": "b13f83b86f34532c3aa8e2863234428f308ff84c9617bd585ab93a76347ef7d0",
+  "worker_sha256": "b01f549a012233f792dbc096f33667cd3e89e093cd60ffd81bba6da70ed7d123",
+  "manifest_sha256": "f7fd03aee0f58e2f12cbd7324d9b09f3cbe82fdeaf87fa4f5dc82c03a9fd0f67",
   "members": {
-    "package.json": "23c564a430e67387fc213ec0d68c222e173be45c3ec93a99cdad0c578d148612",
-    "README.md": "755b90f6158848c06f5a6a457dcf6281512226bfec9d1ce24d45c237236498ab",
+    "package.json": "329d8f12f033f2e800f8b8c5c2c56ba0c41eac02aa831df74cf638e05e1a820d",
+    "README.md": "baa0824d21eb17da5ab50f0396c6afc654a1c65d0256eeb6adf334dc33710ad6",
     "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
     "THIRD-PARTY-NOTICES.md": "76b95499f139acbb39d049968bd7864c871eb6bbdea4326d37161b36cfe740f0",
     "lib/index.js": "9206b4815fbca3b86599f6c7135f5b2771f4f6ed1b6847bf46a5fcc0a66f101c",
@@ -17,35 +17,35 @@
     "src/index.ts": "dd32c14e368829a0ceb277bc6360415ed40fed248bba313eb69398ccdd80e222",
     "src/incident_sink.ts": "7105e70b2f663179e5599959904570faa9913c6c42523444ff950ad79776a9c0",
     "lib/incident_sink.js": "0f1f26051e049ed6dd326f6013ecc86bc450633e4b27f528db94da567e284e42",
-    "_bin/caviar-redact-worker": "dabc47aacedd6eaa03eeafc4776350a982a7cca35d3fb75d1f42fdf2cc9c798b",
-    "_bin/manifest.json": "1e673938d6216009a218584d3083913dc8b2d5cf018ee78764ccc830fc566c48"
+    "_bin/caviar-redact-worker": "b01f549a012233f792dbc096f33667cd3e89e093cd60ffd81bba6da70ed7d123",
+    "_bin/manifest.json": "f7fd03aee0f58e2f12cbd7324d9b09f3cbe82fdeaf87fa4f5dc82c03a9fd0f67"
   },
   "qualification": {
     "corpus": {
       "path": "docs/node-corpus.json",
-      "sha256": "742a22245c475315c105020a83483b5e09d57e3f337794566a7589ec47d23ebf"
+      "sha256": "95e738823663c1d17ecb15fd1f102d0ad91b85fbc7e6dd8afc561af2fc54fe3b"
     },
     "differential": {
       "path": "docs/node-differential.json",
-      "sha256": "5b896b947d2ba7ce5c229d03a2d260eed51826961ebac0c7316a19fda4820588"
+      "sha256": "0f8cc79fab3a851145f5ba8c767e9a9887593ecd60e2f08d81a4b84928e07b08"
     }
   },
   "test_hashes": {
-    "node/test/client.test.mjs": "e22f2076c30d98b5d47bf494f62db89812ca7e67aa620c48c2f3b6b1a540c3d2",
+    "node/test/client.test.mjs": "37779e23d79b4cd88108be3e7e4428a5c1df78f6f56f57b8f00c899e5ea458a5",
     "node/test/types.ts": "be867f2ad19983ae64bc1ffd02f62ed56c366115dccd0e604a376462d3c83010",
     "scripts/test_node.py": "3104c55bf75c768ec5de2637f9279f31d2aaacb598af421cb1b422a9d778a91f",
     "scripts/test_emit_node.mjs": "c5fe1535ca41f48d6e00122f6d8a33ea57f0d73fcc588459bd4bfe1e26affc95",
-    "node/test/socket.mjs": "1aea162379ac36a87e38049aace3e152caef4b14c0a38f0f25fff2e2a6e5eb0a",
+    "node/test/socket.mjs": "54b793b500ace6e57845a531b79852b8812d6234b8196fe253438f02aa602889",
     "node/test/incidents.mjs": "662e0ffaee57abaa28ea1d94e7630e8f27934ef1ebe6f3140c69b5b2b444daba"
   },
   "lifecycle": {
     "exit": 0,
     "package_path": "tmp/delivery-work/installed/node/node_modules/@superbiche-private/caviar",
-    "artifact_sha256": "b33e36c03cf39fe8f9776f5ba81153f9a98764a13e61a8fca5e052b43bc8e6dc"
+    "artifact_sha256": "b13f83b86f34532c3aa8e2863234428f308ff84c9617bd585ab93a76347ef7d0"
   },
   "types": {
     "exit": 0,
     "package_path": "tmp/delivery-work/installed/node/node_modules/@superbiche-private/caviar",
-    "artifact_sha256": "b33e36c03cf39fe8f9776f5ba81153f9a98764a13e61a8fca5e052b43bc8e6dc"
+    "artifact_sha256": "b13f83b86f34532c3aa8e2863234428f308ff84c9617bd585ab93a76347ef7d0"
   }
 }

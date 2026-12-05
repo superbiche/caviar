@@ -11,6 +11,8 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def verify():
     artifact=build()
+    pins=json.loads((ROOT/'docs/UPSTREAM.json').read_text())
+    counts=pins['corpus_counts']
     receipt_path=ROOT/'docs/node-results.json'
     assert receipt_path.is_file(), 'Installed Node qualification pending: docs/node-results.json missing'
     receipt=json.loads(receipt_path.read_text())
@@ -20,7 +22,6 @@ def verify():
         assert name in ('node/test/client.test.mjs', 'node/test/types.ts', 'scripts/test_node.py','scripts/test_emit_node.mjs', 'node/test/socket.mjs', 'node/test/incidents.mjs')
         assert hashlib.sha256((ROOT/name).read_bytes()).hexdigest()==expected
     assert set(receipt['test_hashes'])=={'node/test/client.test.mjs','node/test/types.ts','scripts/test_node.py','scripts/test_emit_node.mjs', 'node/test/socket.mjs', 'node/test/incidents.mjs'}
-    pins=json.loads((ROOT/'docs/UPSTREAM.json').read_text())
     from prepare import prepare
     prepare()
     from campaign_inputs import materialize
@@ -32,7 +33,7 @@ def verify():
                 for keyed in (False,True):
                     perf[(row['id'],mode,keyed)]=(row['max_ms'],len(materialize(row).encode()))
     canonical=json.loads((ROOT/'docs/compatibility-results.json').read_text())['current_oracles']
-    for kind,count in [('corpus',1336),('differential',40000)]:
+    for kind,count in [('corpus',counts['parity_cases']),('differential',40000)]:
         filename='docs/node-'+kind+'.json';raw=(ROOT/filename).read_bytes()
         assert hashlib.sha256(raw).hexdigest()==receipt['qualification'][kind]['sha256']
         q=json.loads(raw)
@@ -48,7 +49,7 @@ def verify():
         assert q['oracle']['records']==count and q['oracle']['kind']==kind
         assert q['oracle']==canonical[kind]
         if kind=='corpus':
-            rows=q['p4_rows'];assert len(rows)==326 and q['samples_per_row']==30 and q['warmups']==1 and not q['p4_over_budget']
+            rows=q['p4_rows'];assert len(rows)==counts['p4_rows'] and q['samples_per_row']==30 and q['warmups']==1 and not q['p4_over_budget']
             assert {(r['id'],r['mode'],r['keyed']) for r in rows}==set(perf)
             assert all((r['max_ms'],r['bytes'])==perf[(r['id'],r['mode'],r['keyed'])] for r in rows)
             assert all(len(r['samples_ms'])==30 and statistics.median(r['samples_ms'])==r['median_ms'] and 0<=r['median_ms']<=r['max_ms'] and r['ratio']==r['median_ms']/r['max_ms'] for r in rows)

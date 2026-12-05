@@ -32,7 +32,7 @@ def run(args):
     counts = provenance["corpus_counts"]
     package_dir = Path(sys.modules["caviar_redact"].__file__).resolve().parent
     identity = _manifest_identity(json.loads((package_dir / "_bin/manifest.json").read_text()))
-    reference_path = Path(args.reference) if args.reference else ROOT / "tmp/fixtures/redact-v7-reference.py"
+    reference_path = Path(args.reference) if args.reference else ROOT / "tmp/fixtures/redact-v8-reference.py"
     if hashlib.sha256(reference_path.read_bytes()).hexdigest() != provenance["reference_sha256"]:
         raise SystemExit("Reference hash mismatch")
     corpus_path = Path(args.corpus) if args.corpus else ROOT / provenance["corpus_fixture"]
@@ -56,7 +56,6 @@ def run(args):
     result = {"artifact_hashes": artifacts,
               "wheel_sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
               "identity": identity, "reference_sha256": provenance["reference_sha256"],
-              "oracle_overlay_sha256": provenance["oracle_overlay_sha256"],
               "python": platform.python_version(), "platform": platform.platform(),
               "binding_path": str(package_dir.relative_to(ROOT)),
               "samples_per_row": args.samples, "warmups": 1, "cases": 0,

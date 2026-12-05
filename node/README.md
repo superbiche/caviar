@@ -1,10 +1,10 @@
 # Caviar for Node and TypeScript
 
-0.5.0 is the stable promotion of the qualified 0.5.0-rc.1; installed qualification and the promotion delta review are pending its publication.
+0.5.1 replaces 0.5.0, whose redaction of a run of `ghs_` starts takes superlinear time; installed qualification of the 0.5.1 tarball follows its publication.
 
-The local `@superbiche-private/caviar` 0.5.0 package supports Node >=24 on Linux/x64,
+The local `@superbiche-private/caviar` 0.5.1 package supports Node >=24 on Linux/x64,
 qualified on Node 26.13.1. It embeds exactly the static worker and manifest
-from the qualified Python 0.5.0 wheel, uses no runtime npm dependencies, and
+from the qualified Python 0.5.1 wheel, uses no runtime npm dependencies, and
 implements the same [framed protocol](../docs/PROTOCOL.md). No rule port or
 fallback redactor is included. Public npm publication is not part of this slice.
 
@@ -70,9 +70,9 @@ License: AGPL-3.0-only. Go runtime notices are included in the artifact.
 runtime dependency. `decodeJson` is a declared @internal protocol tooling hook;
 consumer APIs are Client, Pool and CaviarError.
 
-The npm version is independent of `workerRelease: "0.5.0"` in package metadata.
+The npm version is independent of `workerRelease: "0.5.1"` in package metadata.
 The bundled worker and wire ready identity remain pinned to the qualified
-0.5.0 manifest. Stable consumer adoption requires installed qualification and
+0.5.1 manifest. Stable consumer adoption requires installed qualification and
 the promotion delta review.
 
 

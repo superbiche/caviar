@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -237,6 +238,25 @@ func TestPackagedIdentityAndProfilePins(t *testing.T) {
 	id := ExpectedIdentity()
 	if id.Rules != pins["rules"] || id.Source != pins["source"] || id.Corpus != pins["corpus_sha256"] {
 		t.Fatal("Go overlay identity differs from worker provenance")
+	}
+	// The worker build takes its release from the [project] version in pyproject.toml
+	// (scripts/build.py); the client compares the whole ready identity, so the two must agree.
+	raw, e = os.ReadFile("../pyproject.toml")
+	if e != nil {
+		t.Fatal(e)
+	}
+	project := string(raw)
+	start := strings.Index(project, "\n[project]\n")
+	if start < 0 {
+		t.Fatal("pyproject.toml has no [project] table")
+	}
+	project = project[start+len("\n[project]\n"):]
+	if end := strings.Index(project, "\n["); end >= 0 {
+		project = project[:end]
+	}
+	version := regexp.MustCompile(`(?m)^version = "([^"\n]+)"$`).FindStringSubmatch(project)
+	if version == nil || id.Release != version[1] {
+		t.Fatal("Go packaged release differs from the worker release in pyproject.toml")
 	}
 	raw, e = os.ReadFile("../docs/RULE-PROFILES.json")
 	if e != nil {

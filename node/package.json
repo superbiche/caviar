@@ -1,6 +1,6 @@
 {
   "name": "@superbiche-private/caviar",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "type": "module",
   "description": "Strict Node clients and explicit continue-and-report policy for Caviar",
   "license": "AGPL-3.0-only",
@@ -21,5 +21,5 @@
       "import": "./lib/index.js"
     }
   },
-  "workerRelease": "0.5.0"
+  "workerRelease": "0.5.1"
 }

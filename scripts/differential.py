@@ -30,7 +30,7 @@ def run(output, reference):
     if sys.implementation.name != "cpython" or sys.version_info[:2] != (3, 14):
         raise ValueError("direct reference gate requires canonical CPython 3.14; use qualify_compat for targets")
     pins = json.loads((ROOT / "docs/UPSTREAM.json").read_text())
-    reference = reference or ROOT / "tmp/fixtures/redact-v7-reference.py"
+    reference = reference or ROOT / "tmp/fixtures/redact-v8-reference.py"
     assert hashlib.sha256(reference.read_bytes()).hexdigest() == pins["reference_sha256"], "reference mismatch"
     from oracle_loader import load
     module = load(pins, "caviar_diff_reference", reference)
@@ -85,7 +85,6 @@ def run(output, reference):
         result = {"seed": SEED, "cases": comparisons // 4, "comparisons": comparisons,
                   "differences": differences, "input_sha256": stream_digest.hexdigest(),
                   "identity": identity, "reference_sha256": pins["reference_sha256"],
-                  "oracle_overlay_sha256": pins["oracle_overlay_sha256"],
                   "binding_path": str(package.relative_to(ROOT)), "text_cap": TEXT_CAP, "tree_depth_cap": 32,
                   "artifact_hashes": {name: hashlib.sha256((package / name).read_bytes()).hexdigest()
                       for name in FILES}}

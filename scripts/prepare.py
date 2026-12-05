@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare():
     pins = json.loads((ROOT / 'docs/UPSTREAM.json').read_text())
-    inputs = [('redact-v7.corpus', 'redact-v7-corpus.jsonl', pins['corpus_sha256']),
-              ('redact-v7.reference', 'redact-v7-reference.py', pins['reference_sha256']),
+    inputs = [('redact-v8.corpus', 'redact-v8-corpus.jsonl', pins['corpus_sha256']),
+              ('redact-v8.reference', 'redact-v8-reference.py', pins['reference_sha256']),
               ('profile-uri', 'profile-uri.txt', None)]
     for name, output, published_pin in inputs:
         artifact = ROOT / f'fixtures/{name}.b85'

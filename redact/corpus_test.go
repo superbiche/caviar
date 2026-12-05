@@ -3,7 +3,7 @@
 
 package redact
 
-// Conformance gate of the shared contract redact-v7 (§Fixture, §Procedures
+// Conformance gate of the shared contract redact-v8 (§Fixture, §Procedures
 // P4): the published corpus, vendored hash-pinned under testdata/ (the pin is
 // the sha256 of the DECOMPRESSED bytes, the registry's published value), is
 // the equality oracle between this Go port and the Python reference module.
@@ -13,7 +13,10 @@ package redact
 // `redacted` seed passes iff `secret` is absent from the output and every
 // `must_remain` substring survives; a `kept` seed passes iff the output is
 // byte-identical (structured: equal after JSON parse); every seed is
-// idempotent; plain and keyed Redactors pass alike; hits = markers added.
+// idempotent; plain and keyed Redactors pass alike; hits = markers added; an
+// `exact` seed (redact-v8) passes iff its span occurs once in the input and is
+// replaced by exactly one marker of the named rule over the whole span, every
+// other byte unchanged, with hits exactly [{rule, 1}].
 // `classifier` and `policy` seeds are reported, not required. `tier: perf`
 // seeds are materialised from their generator and the MEDIAN of 30 timed
 // calls after one warm-up must stay within `max_ms` (P4 statement 1) — the
@@ -40,10 +43,11 @@ import (
 )
 
 // corpusSHA256 pins the decompressed corpus bytes to the registry's published
-// value (redact-v7.md §Fixture; published reference/corpus inputs).
-const corpusSHA256 = "d17eb1da7ef35fb4c10a9021357576c66443da897a43cef3fc3a58d18d962e67"
+// value (redact-v8.md §Fixture; the dated public corpus
+// redact-v8-corpus-public-20261204.jsonl).
+const corpusSHA256 = "d7c15c06d83c1dfddf671b81f8dead14faac7b30fe33e10aed11ab32f6d37533"
 
-const corpusPath = "../tmp/fixtures/redact-v7-corpus.jsonl"
+const corpusPath = "../tmp/fixtures/redact-v8-corpus.jsonl"
 
 type seed struct {
 	ID         string          `json:"id"`
@@ -56,7 +60,14 @@ type seed struct {
 	Generator  *seedGenerator  `json:"generator"`
 	MaxMs      float64         `json:"max_ms"`
 	Note       string          `json:"note"`
+	Exact      *seedExact      `json:"exact"`
 	raw        json.RawMessage // the seed line, for error context
+}
+
+// seedExact is redact-v8's whole-span assertion.
+type seedExact struct {
+	Rule string `json:"rule"`
+	Span string `json:"span"`
 }
 
 type seedGenerator struct {
@@ -119,9 +130,15 @@ func loadCorpus(t *testing.T) []seed {
 	if err := sc.Err(); err != nil {
 		t.Fatalf("scan corpus: %v", err)
 	}
-	// 598 published v7 seeds, including 143 perf seeds.
-	if len(seeds) != 598 {
-		t.Fatalf("corpus has %d seeds, want 598", len(seeds))
+	// 675 published v8 seeds, including 157 perf seeds.
+	perf := 0
+	for i := range seeds {
+		if seeds[i].Tier == "perf" {
+			perf++
+		}
+	}
+	if len(seeds) != 675 || perf != 157 {
+		t.Fatalf("corpus has %d seeds (%d perf), want 675 (157 perf)", len(seeds), perf)
 	}
 	return seeds
 }
@@ -177,6 +194,13 @@ func checkText(t *testing.T, r *Redactor, s *seed, in string) {
 		t.Fatalf("%s: String error: %v", s.ID, err)
 	}
 	checkOutcome(t, s, in, out, hits, corpusMarkers(out)-corpusMarkers(in))
+	if s.Exact != nil {
+		mark := r.marker(s.Exact.Rule, s.Exact.Span)
+		if strings.Count(in, s.Exact.Span) != 1 || out != strings.Replace(in, s.Exact.Span, mark, 1) {
+			t.Fatalf("%s: exact span not replaced by one whole-span %s marker\nout: %s", s.ID, s.Exact.Rule, out)
+		}
+		checkExactHits(t, s, hits)
+	}
 	again, hits2, err := r.String(out)
 	if err != nil || again != out || len(hits2) != 0 {
 		t.Fatalf("%s: not idempotent (err=%v, hits=%v, changed=%v)", s.ID, err, hits2, again != out)
@@ -199,10 +223,45 @@ func checkStructured(t *testing.T, r *Redactor, s *seed, in string) {
 		}
 	}
 	checkOutcome(t, s, inText, outText, hits, corpusMarkers(outText)-corpusMarkers(inText))
+	if s.Exact != nil {
+		want := replaceStrings(parseJSON(t, in), s.Exact.Span, r.marker(s.Exact.Rule, s.Exact.Span))
+		if strings.Count(in, s.Exact.Span) != 1 || !reflect.DeepEqual(out, want) {
+			t.Fatalf("%s: exact span not replaced by one whole-span %s marker in structured mode\nout: %s", s.ID, s.Exact.Rule, outText)
+		}
+		checkExactHits(t, s, hits)
+	}
 	again, hits2, err := r.Value(parseJSON(t, outText))
 	if err != nil || !reflect.DeepEqual(again, parseJSON(t, outText)) || len(hits2) != 0 {
 		t.Fatalf("%s: not idempotent in structured mode (err=%v, hits=%v)", s.ID, err, hits2)
 	}
+}
+
+func checkExactHits(t *testing.T, s *seed, hits []Hit) {
+	t.Helper()
+	if len(hits) != 1 || hits[0] != (Hit{Rule: s.Exact.Rule, Count: 1}) {
+		t.Fatalf("%s: exact seed hits %v, want [{%s 1}]", s.ID, hits, s.Exact.Rule)
+	}
+}
+
+// replaceStrings replaces span by mark in every string key and value.
+func replaceStrings(v any, span, mark string) any {
+	switch x := v.(type) {
+	case string:
+		return strings.ReplaceAll(x, span, mark)
+	case map[string]any:
+		m := make(map[string]any, len(x))
+		for k, e := range x {
+			m[strings.ReplaceAll(k, span, mark)] = replaceStrings(e, span, mark)
+		}
+		return m
+	case []any:
+		l := make([]any, len(x))
+		for i, e := range x {
+			l[i] = replaceStrings(e, span, mark)
+		}
+		return l
+	}
+	return v
 }
 
 func checkOutcome(t *testing.T, s *seed, in, out string, hits []Hit, markersAdded int) {

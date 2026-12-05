@@ -26,7 +26,7 @@
         "env-secret-assignment"
       ],
       "rules": "redact-v8",
-      "source": "c8dd6b28962d13d169f727ee422ad95df4f56216"
+      "source": "a441dff0b78532b268184648f58f056393614417"
     },
     "full-1": {
       "name": "full-1",
@@ -66,7 +66,7 @@
         "bare-bearer-token"
       ],
       "rules": "redact-v8",
-      "source": "c8dd6b28962d13d169f727ee422ad95df4f56216"
+      "source": "a441dff0b78532b268184648f58f056393614417"
     }
   },
   "schema": "caviar-rule-profiles/1"
