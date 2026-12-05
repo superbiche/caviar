@@ -143,8 +143,10 @@ class RealServeTests(unittest.TestCase):
             # record failed, never retried, whether or not it reached the spool
             # (docs/INCIDENTS.md). A loaded host makes that common (#2512), so the
             # Node side emits until one record is reported written, and prints the
-            # ids it emitted. A failure reported sooner than 100 ms after emit
-            # cannot be the reap: it is a helper error and fails the test. An emit
+            # ids it emitted. A failure reported sooner than 100 ms after emit was
+            # called cannot be the reap (its timer starts when the helper spawns,
+            # after emit posted the record): it is a helper error and fails the
+            # test. An emit
             # refused because its 10 ms metadata snapshot ran late is presented
             # again. Its guard and the waits below only stop a hung test.
             code="""
@@ -155,13 +157,13 @@ const writer=new IncidentWriter({consumer:'test',instance:'node-interop',trustDo
 const emitted=[];let written=null,failedEarly=null;
 for(const guard=performance.now()+60000;written===null&&failedEarly===null&&performance.now()<guard;){
   const before=writer.health.written,settled=writer.health.written+writer.health.failed+1;
+  const presented=performance.now();
   const receipt=writer.emit({kind:'redaction_failed',failureClass:1,priority:1,code:'unavailable'});
   if(receipt.status!=='queued'){await delay(5);continue;}
-  const queued=performance.now();
   emitted.push(receipt.eventId);
   while(writer.health.written+writer.health.failed<settled&&performance.now()<guard)await delay(5);
   if(writer.health.written>before)written=receipt.eventId;
-  else if(writer.health.written+writer.health.failed>=settled&&performance.now()-queued<100)failedEarly=receipt.eventId;
+  else if(writer.health.written+writer.health.failed>=settled&&performance.now()-presented<100)failedEarly=receipt.eventId;
 }
 await writer.close();
 console.log(JSON.stringify({written,emitted,failedEarly}));

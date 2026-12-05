@@ -36,13 +36,15 @@ func settle(t *testing.T, w *Writer, n uint64) {
 // lock file before it tries the lock, so while the test holds the lock a
 // second open means that an attempt ended with ErrRetry and the writer tried
 // again: the contention the test claims, seen rather than slept for (#2512).
+// Closes are watched too, only so that inotify never merges two unread opens
+// into one event.
 func opens(t *testing.T, path string) func() int64 {
 	t.Helper()
 	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = unix.InotifyAddWatch(fd, path, unix.IN_OPEN); err != nil {
+	if _, err = unix.InotifyAddWatch(fd, path, unix.IN_OPEN|unix.IN_CLOSE_WRITE|unix.IN_CLOSE_NOWRITE); err != nil {
 		unix.Close(fd)
 		t.Fatal(err)
 	}

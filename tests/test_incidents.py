@@ -59,16 +59,20 @@ class IncidentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             writer = self.writer(Path(root)/"sink")
             import threading
-            # The disk stays blocked until emit and close have both returned:
-            # returning first is the claim, and elapsed time on a loaded host
-            # proves nothing (#2512). The guard only stops a hung test.
-            release, returned, statuses = threading.Event(), threading.Event(), []
+            # The writer reaches the disk and stays blocked there until emit and
+            # close have both returned: returning first is the claim, and elapsed
+            # time on a loaded host proves nothing (#2512). The guards only stop
+            # a hung test.
+            release, entered, returned, statuses = (threading.Event(), threading.Event(),
+                                                    threading.Event(), [])
             original = writer._directory_fd
             def blocked():
+                entered.set()
                 release.wait()
                 return original()
             def caller():
                 statuses.append(self.emit(writer).status)
+                statuses.append(entered.wait(60))
                 writer.close()
                 statuses.append(writer._thread.is_alive())
                 returned.set()
@@ -79,9 +83,9 @@ class IncidentTests(unittest.TestCase):
                     self.assertTrue(returned.wait(60), "emit or close waited for the disk")
                 finally:
                     release.set()
-                thread.join(60)
-                writer._thread.join(60)
-            self.assertEqual(statuses, ["queued", True])
+                    thread.join(60)
+                    writer._thread.join(60)
+            self.assertEqual(statuses, ["queued", True, True])
             self.assertFalse(writer._thread.is_alive())
 
     def test_permission_refusal_is_not_success(self):
