@@ -40,9 +40,18 @@ def write(peer, value):
     peer.sendall(struct.pack(">Q", len(raw)) + raw)
 
 
+def socket_directory():
+    """A private scratch directory for test sockets: /tmp, whatever TMPDIR says.
+
+    The commit gate points TMPDIR inside the checkout, and Linux limits a socket
+    path to 107 bytes, so the checkout's path must not reach these sockets.
+    """
+    return tempfile.TemporaryDirectory(prefix="caviar-sock-", dir="/tmp")
+
+
 class Peer:
     def __init__(self, action=None):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = socket_directory()
         self.path = str(Path(self.tmp.name) / "egress.sock")
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.listener.bind(self.path)
@@ -175,7 +184,7 @@ class SocketClientTests(unittest.TestCase):
                 self.code("protocol", client.health)
 
     def test_missing_endpoint_fast_and_closed(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with socket_directory() as directory:
             client = Client.from_socket(str(Path(directory) / "missing.sock"))
             start = time.monotonic()
             self.code("unavailable", lambda: client.string("ordinary"))
@@ -190,7 +199,7 @@ class SocketClientTests(unittest.TestCase):
         self.code("deadline", lambda: client.string("ordinary", deadline=time.monotonic() - 1))
 
     def test_unsafe_permissions_refuse_before_connect(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with socket_directory() as directory:
             path = str(Path(directory) / "unsafe.sock")
             with socket.socket(socket.AF_UNIX) as listener:
                 listener.bind(path)
@@ -198,6 +207,18 @@ class SocketClientTests(unittest.TestCase):
                 client = Client.from_socket(path)
                 self.code("invalid_socket_path", lambda: client.string("ordinary"))
                 client.close()
+
+    def test_sockets_bind_outside_a_long_tmpdir(self):
+        # The commit gate points TMPDIR inside the checkout. A checkout path over
+        # 60 characters put these sockets past Linux's 107-byte limit (#2549).
+        with tempfile.TemporaryDirectory(dir="/tmp") as base:
+            deep = Path(base) / ("d" * 110)
+            deep.mkdir()
+            with mock.patch.object(tempfile, "tempdir", str(deep)):
+                with Peer() as peer, Client.from_socket(peer.path) as client:
+                    self.assertEqual(client.health(), IDENTITY)
+                self.test_missing_endpoint_fast_and_closed()
+                self.test_unsafe_permissions_refuse_before_connect()
 
     def test_sizing_matches_worst_envelope(self):
         n = max_value_bytes()
