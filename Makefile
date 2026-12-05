@@ -15,10 +15,17 @@ build-python:
 build-node:
 	$(PYTHON) scripts/build_node.py
 
+# Unittest imports caviar_redact from the binding the caller selects through
+# PYTHONPATH (an installed wheel, for qualification). Without one it tests the
+# source tree, which needs the worker that `build` places in
+# python/caviar_redact/_bin and node/_bin. A caller who selects a binding
+# provides those artifacts, as before, and nothing is built. The recipe's shell
+# makes both choices from the same value, and no path is spliced into its text.
 test:
+	if [ -z "$$PYTHONPATH" ]; then $(MAKE) --no-print-directory build; fi
 	$(PYTHON) scripts/prepare.py
 	$(PYTHON) scripts/check_provenance.py
 	go test ./...
 	go vet ./...
-	$(PYTHON) -m unittest discover -s tests -v
+	PYTHONPATH="$${PYTHONPATH:-$$(pwd -P)/python}" $(PYTHON) -m unittest discover -s tests -v
 	$(PYTHON) scripts/test_node.py

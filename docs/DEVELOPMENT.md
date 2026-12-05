@@ -55,9 +55,11 @@ vulnerability reporting channel must be enabled before a public push or tag.
 
 Build with the qualified CPython 3.14 backend. The 0.5.1 wheel supports
 CPython 3.12, 3.13 and 3.14 on Linux/amd64. `make build` performs the offline
-build; `make test` prepares the pinned fixtures, verifies provenance, runs
+build. `make test` prepares the pinned fixtures, verifies provenance, runs
 `go test` and `go vet`, and runs unittest discovery using `PYTHON` and the
-caller-selected installed binding path.
+binding the caller selects through `PYTHONPATH`, such as an installed wheel.
+Without one it tests the source tree under `python/`, and runs `make build`
+first for the worker artifacts the source tests need.
 
 Generate canonical corpus and differential expectations once under CPython
 3.14 with `scripts/canonical_results.py`. Their metadata binds runtime,
