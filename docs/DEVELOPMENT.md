@@ -111,6 +111,14 @@ type erasure, requires no fetched build tool or runtime dependency, and copies
 worker/manifest bytes from the exact Python wheel. Type declarations are checked
 with installed TypeScript 6.0.3. Earlier Node versions are not qualified.
 
+The repository's `mise.toml` selects Node 26.13.1 and TypeScript 6.0.3 for
+commands run inside the checkout, so `make test` and the commit gate do not take
+the host's global versions. This holds where `node` and `tsc` resolve through
+mise: its shims ahead of any other `node` or `tsc` on `PATH`, or `mise activate`
+in the shell. Install both with `mise install`, through Safe.
+`tests/test_toolchain.py` fails when `mise.toml` and the versions
+`scripts/test_node.py` asserts differ.
+
 `make build-python` builds the wheel without requiring Node; `make build-node`
 builds the Node artifact from an existing exact wheel. Aggregate `make build`
 builds both wheel and deterministic `dist/superbiche-private-caviar-0.5.1.tgz`;

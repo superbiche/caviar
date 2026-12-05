@@ -1,0 +1,8 @@
+# The tool versions scripts/test_node.py asserts, selected for this checkout
+# so that `make test` and the commit gate use them where node and tsc resolve
+# through mise (its shims first on PATH, or `mise activate`), whatever the
+# host's global versions are (#2513). tests/test_toolchain.py keeps the two
+# in step.
+[tools]
+node = "26.13.1"
+"npm:typescript" = "6.0.3"
