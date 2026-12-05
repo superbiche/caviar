@@ -4,12 +4,13 @@
 
 - Fix: 0.5.0 has a known superlinear path. Redacting text that holds a long run
   of word-boundary `ghs_` starts with no dots (for example `-ghs_AAAAAAAA`
-  repeated) takes time that grows faster than the square of its length: about
-  3 s for 40 KB and minutes for 300 KB. Under "redact or report, never
-  prevent", a scrub that runs past its deadline lets the original content
-  through with an incident, so on 0.5.0 that input is a leak path, not only a
-  latency. 0.5.1 scans `github-stateless-token` in linear time; the same input
-  takes well under 100 ms at 300 KB (bound 500 ms). Upgrade from 0.5.0.
+  repeated) takes time that grows superlinearly with its length; the published
+  redact-v8 contract records that 0.5.0 fails the 500 ms bound of seed
+  `perf-73`. Under "redact or report, never prevent", a scrub that runs past
+  its deadline lets the original content through with an incident, so on 0.5.0
+  that input is a leak path, not only a latency. 0.5.1 scans
+  `github-stateless-token` in linear time; `perf-73` at 300 KB measures under
+  50 ms in every qualification receipt (bound 500 ms). Upgrade from 0.5.0.
 - Outputs are unchanged: every rule, marker and hit count is byte-identical to
   0.5.0.
 - 0.5.1 is the first release that conforms to the published redact-v8 contract
