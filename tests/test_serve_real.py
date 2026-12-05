@@ -139,34 +139,58 @@ class RealServeTests(unittest.TestCase):
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(prefix="caviar-shared-",dir="/tmp") as work:
             sink=Path(work)/"sink"
+            # The Node sink reaps its append helper after 100 ms and reports that
+            # record failed, never retried, whether or not it reached the spool
+            # (docs/INCIDENTS.md). A loaded host makes that common (#2512), so the
+            # Node side emits until one record is reported written, and prints the
+            # ids it emitted. A failure reported sooner than 100 ms after emit
+            # cannot be the reap: it is a helper error and fails the test. An emit
+            # refused because its 10 ms metadata snapshot ran late is presented
+            # again. Its guard and the waits below only stop a hung test.
             code="""
 import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 const {IncidentWriter}=await import(pathToFileURL(process.env.CAVIAR_NODE_PACKAGE+'/lib/index.js'));
 const writer=new IncidentWriter({consumer:'test',instance:'node-interop',trustDomain:'scratch',directory:process.env.CAVIAR_TEST_SPOOL});
-const receipt=writer.emit({kind:'redaction_failed',failureClass:1,priority:1,code:'unavailable'});
-const until=performance.now()+2000;
-while(writer.health.written+writer.health.failed<1 && performance.now()<until) await delay(5);
+const emitted=[];let written=null,failedEarly=null;
+for(const guard=performance.now()+60000;written===null&&failedEarly===null&&performance.now()<guard;){
+  const before=writer.health.written,settled=writer.health.written+writer.health.failed+1;
+  const receipt=writer.emit({kind:'redaction_failed',failureClass:1,priority:1,code:'unavailable'});
+  if(receipt.status!=='queued'){await delay(5);continue;}
+  const queued=performance.now();
+  emitted.push(receipt.eventId);
+  while(writer.health.written+writer.health.failed<settled&&performance.now()<guard)await delay(5);
+  if(writer.health.written>before)written=receipt.eventId;
+  else if(writer.health.written+writer.health.failed>=settled&&performance.now()-queued<100)failedEarly=receipt.eventId;
+}
 await writer.close();
-if(writer.health.written!==1 || receipt.status!=='queued') process.exitCode=1;
+console.log(JSON.stringify({written,emitted,failedEarly}));
+if(written===null)process.exitCode=1;
 """
             with IncidentWriter(consumer="test",instance="python-interop",trust_domain="scratch",directory=sink) as writer:
                 proc=subprocess.Popen(["node","--input-type=module","-e",code],cwd=root,
                     env=dict(os.environ,CAVIAR_NODE_PACKAGE=str(root/"node"),CAVIAR_TEST_SPOOL=str(sink)),
-                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
                 try:
                     receipt=writer.emit(kind="redaction_failed",failure_class=1,priority=1,code="unavailable")
-                    self.assertEqual(proc.wait(timeout=5),0,"Node shared-spool helper failed")
-                    until=time.monotonic()+1
-                    while writer.health["written"]+writer.health["failed"]<1 and time.monotonic()<until:time.sleep(.005)
+                    output,_=proc.communicate(timeout=90)
+                    self.assertEqual(proc.returncode,0,"Node shared-spool helper failed")
+                    guard=time.monotonic()+60
+                    while writer.health["written"]+writer.health["failed"]<1 and time.monotonic()<guard:time.sleep(.005)
                     self.assertEqual(writer.health,{"written":1,"failed":0})
                 finally:
                     if proc.poll() is None:proc.kill()
                     proc.wait()
+            node=json.loads(output)
             lines=[json.loads(line) for line in (sink/"events.open.jsonl").read_bytes().splitlines()]
-            self.assertEqual(len(lines),2)
+            ids=[line["id"] for line in lines]
+            # Each record at most once; the Python one and the Node one reported
+            # written are there. A reaped Node attempt may have left its record.
+            self.assertEqual(len(ids),len(set(ids)))
+            self.assertIn(receipt.event_id,ids)
+            self.assertIn(node["written"],ids)
+            self.assertLessEqual(set(ids),{receipt.event_id,*node["emitted"]})
             self.assertEqual({line["data"]["instance"] for line in lines},{"python-interop","node-interop"})
-            self.assertIn(receipt.event_id,{line["id"] for line in lines})
             self.assertEqual({file.name for file in sink.iterdir()},{".append.lock","events.open.jsonl"})
 
     def test_executed_then_reply_dropped_is_not_replayed(self):

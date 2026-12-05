@@ -12,6 +12,17 @@ from unittest import mock
 from caviar_redact.incidents import IncidentWriter
 
 
+def settle(writer, count):
+    """Wait until the writer has accounted for count records, written or failed.
+
+    Delivery runs on the writer's thread and includes fsync, which a loaded host
+    can stretch past any short wait (#2512). The guard only stops a hung test.
+    """
+    guard = time.monotonic() + 60
+    while sum(writer.health.values()) < count and time.monotonic() < guard:
+        time.sleep(.001)
+
+
 class IncidentTests(unittest.TestCase):
     def writer(self, path):
         return IncidentWriter(consumer="test", instance="scratch", trust_domain="test", directory=path)
@@ -26,9 +37,7 @@ class IncidentTests(unittest.TestCase):
             with self.writer(sink) as writer:
                 result = self.emit(writer, subject="record-one")
                 self.assertEqual(result.status, "queued")
-                cutoff = time.monotonic() + 1
-                while writer.health["written"] != 1 and time.monotonic() < cutoff:
-                    time.sleep(.005)
+                settle(writer, 1)
             self.assertEqual(writer.health, {"written": 1, "failed": 0})
             files = list(sink.rglob("*.jsonl"))
             self.assertEqual(len(files), 1)
@@ -50,18 +59,29 @@ class IncidentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             writer = self.writer(Path(root)/"sink")
             import threading
-            release = threading.Event()
+            # The disk stays blocked until emit and close have both returned:
+            # returning first is the claim, and elapsed time on a loaded host
+            # proves nothing (#2512). The guard only stops a hung test.
+            release, returned, statuses = threading.Event(), threading.Event(), []
             original = writer._directory_fd
-            def delayed():
-                release.wait(1)
+            def blocked():
+                release.wait()
                 return original()
-            with mock.patch.object(writer, "_directory_fd", side_effect=delayed):
-                start = time.monotonic()
-                self.assertEqual(self.emit(writer).status, "queued")
+            def caller():
+                statuses.append(self.emit(writer).status)
                 writer.close()
-                self.assertLess(time.monotonic()-start, .15)
-                release.set()
-                writer._thread.join(1)
+                statuses.append(writer._thread.is_alive())
+                returned.set()
+            with mock.patch.object(writer, "_directory_fd", side_effect=blocked):
+                thread = threading.Thread(target=caller, daemon=True)
+                thread.start()
+                try:
+                    self.assertTrue(returned.wait(60), "emit or close waited for the disk")
+                finally:
+                    release.set()
+                thread.join(60)
+                writer._thread.join(60)
+            self.assertEqual(statuses, ["queued", True])
             self.assertFalse(writer._thread.is_alive())
 
     def test_permission_refusal_is_not_success(self):
@@ -70,9 +90,7 @@ class IncidentTests(unittest.TestCase):
             sink.mkdir(mode=0o755)
             with self.writer(sink) as writer:
                 self.assertEqual(self.emit(writer).status, "queued")
-                cutoff = time.monotonic()+1
-                while not writer.health["failed"] and time.monotonic()<cutoff:
-                    time.sleep(.005)
+                settle(writer, 1)
             self.assertEqual(writer.health["written"], 0)
             self.assertEqual(writer.health["failed"], 1)
             self.assertEqual(list(sink.iterdir()), [])
@@ -98,9 +116,7 @@ class IncidentTests(unittest.TestCase):
             with self.writer(sink) as writer:
                 result=self.emit(writer)
                 self.assertEqual(result.status,"queued")
-                cutoff=time.monotonic()+1
-                while writer.health["failed"]==0 and time.monotonic()<cutoff:
-                    time.sleep(.005)
+                settle(writer, 1)
             self.assertEqual(writer.health["written"],0)
             self.assertEqual(writer.health["failed"],1)
             self.assertEqual(len(list(sink.glob("segment-*"))),32)
@@ -111,9 +127,7 @@ class IncidentTests(unittest.TestCase):
             for _ in range(300):
                 with self.writer(sink) as writer:
                     self.assertEqual(self.emit(writer).status,"queued")
-                    cutoff=time.monotonic()+1
-                    while writer.health["written"]==0 and not writer.health["failed"] and time.monotonic()<cutoff:
-                        time.sleep(.001)
+                    settle(writer, 1)
                 self.assertEqual(writer.health,{"written":1,"failed":0})
             records=(sink/"events.open.jsonl").read_bytes().splitlines()
             self.assertEqual(len(records),300)
@@ -128,18 +142,25 @@ class IncidentTests(unittest.TestCase):
             fd=os.open(sink/spool.LOCK,os.O_RDWR|os.O_CREAT,0o600)
             fcntl.flock(fd,fcntl.LOCK_EX)
             writer=self.writer(sink)
+            # Wait for an attempt that met the held lock rather than for time:
+            # a sleep proves nothing when the writer got no CPU (#2512).
+            import threading
+            retried=threading.Event();append=spool.append
+            def observed(*args,**kwargs):
+                try:return append(*args,**kwargs)
+                except spool.Retryable:
+                    retried.set();raise
             try:
-                for _ in range(2):self.assertEqual(self.emit(writer).status,'queued')
-                time.sleep(.13) # more than two admission windows
+                with mock.patch.object(spool,'append',side_effect=observed):
+                    for _ in range(2):self.assertEqual(self.emit(writer).status,'queued')
+                    self.assertTrue(retried.wait(60),'writer never met the held lock')
                 self.assertEqual(writer.health,{'written':0,'failed':0})
                 self.assertEqual(writer._blocked_until,0)
                 fcntl.flock(fd,fcntl.LOCK_UN)
-                cutoff=time.monotonic()+3
-                while writer.health['written']<2 and time.monotonic()<cutoff:time.sleep(.005)
+                settle(writer, 2)
                 self.assertEqual(writer.health,{'written':2,'failed':0})
                 self.assertEqual(self.emit(writer).status,'queued')
-                cutoff=time.monotonic()+3
-                while writer.health['written']<3 and time.monotonic()<cutoff:time.sleep(.005)
+                settle(writer, 3)
                 self.assertEqual(writer.health,{'written':3,'failed':0})
             finally:
                 fcntl.flock(fd,fcntl.LOCK_UN);os.close(fd);writer.close()
@@ -158,8 +179,7 @@ class IncidentTests(unittest.TestCase):
             try:
                 with mock.patch.object(spool,'append',side_effect=one_failure):
                     for _ in range(2):self.assertEqual(self.emit(writer).status,'queued')
-                    cutoff=time.monotonic()+3
-                    while sum(writer.health.values())<2 and time.monotonic()<cutoff:time.sleep(.005)
+                    settle(writer, 2)
                 self.assertEqual(writer.health,{'written':1,'failed':1})
                 self.assertEqual(writer._blocked_until,0)
             finally:writer.close()

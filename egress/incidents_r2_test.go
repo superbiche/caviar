@@ -5,16 +5,78 @@ package egress
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"github.com/superbiche/caviar/internal/wire"
 	"golang.org/x/sys/unix"
 	"net"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
+// settle waits until the writer has accounted for n records, written or failed.
+// Delivery runs on the writer's goroutine and includes fsync, which a loaded
+// host can stretch past any short wait (#2512). The guard only stops a hung test.
+func settle(t *testing.T, w *Writer, n uint64) {
+	t.Helper()
+	for guard := time.Now().Add(time.Minute); ; time.Sleep(time.Millisecond) {
+		if written, failed := w.Health(); written+failed >= n {
+			return
+		}
+		if time.Now().After(guard) {
+			t.Fatal("writer did not settle")
+		}
+	}
+}
+
+// opens counts the opens of path from now on. Every spool.Append opens the
+// lock file before it tries the lock, so while the test holds the lock a
+// second open means that an attempt ended with ErrRetry and the writer tried
+// again: the contention the test claims, seen rather than slept for (#2512).
+func opens(t *testing.T, path string) func() int64 {
+	t.Helper()
+	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = unix.InotifyAddWatch(fd, path, unix.IN_OPEN); err != nil {
+		unix.Close(fd)
+		t.Fatal(err)
+	}
+	events := os.NewFile(uintptr(fd), "inotify")
+	t.Cleanup(func() { events.Close() })
+	var count atomic.Int64
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := events.Read(buf)
+			if err != nil {
+				return
+			}
+			for off := 0; off+unix.SizeofInotifyEvent <= n; {
+				if binary.NativeEndian.Uint32(buf[off+4:])&unix.IN_OPEN != 0 {
+					count.Add(1)
+				}
+				off += unix.SizeofInotifyEvent + int(binary.NativeEndian.Uint32(buf[off+12:]))
+			}
+		}
+	}()
+	return count.Load
+}
+
+// drained waits for a closed writer's goroutine to finish its queue. Close
+// itself waits at most 50 ms, which promises nothing about the disk.
+func drained(t *testing.T, w *Writer) {
+	t.Helper()
+	select {
+	case <-w.done:
+	case <-time.After(time.Minute):
+		t.Fatal("writer did not drain")
+	}
+}
 func TestWriterRetainsContendedRecordAndRecoversWithoutBackoff(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Chmod(root, 0700); err != nil {
@@ -34,31 +96,30 @@ func TestWriterRetainsContendedRecordAndRecoversWithoutBackoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.Close()
+	attempts := opens(t, filepath.Join(root, ".append.lock"))
 	kind := Incident{Kind: "redaction_failed", Priority: 1}
 	for i := 0; i < 2; i++ {
 		if w.Emit(kind, nil).Status != "queued" {
 			t.Fatal("enqueue refused")
 		}
 	}
-	time.Sleep(130 * time.Millisecond)
+	for guard := time.Now().Add(time.Minute); attempts() < 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(guard) {
+			t.Fatal("writer never met the held lock")
+		}
+	}
 	if written, failed := w.Health(); written != 0 || failed != 0 || w.blocked.Load() != 0 {
 		t.Fatal("contention failed a queued event")
 	}
 	_ = unix.Flock(int(fd.Fd()), unix.LOCK_UN)
-	until := time.Now().Add(3 * time.Second)
-	for w.written.Load() != 2 && time.Now().Before(until) {
-		time.Sleep(time.Millisecond)
-	}
+	settle(t, w, 2)
 	if written, failed := w.Health(); written != 2 || failed != 0 {
 		t.Fatal("queued records did not resume")
 	}
 	if w.Emit(Incident{Kind: "metadata_incomplete", Priority: 1, Signal: stringPointer("findings_omitted"), FindingsOmitted: 3}, nil).Status != "queued" {
 		t.Fatal("incomplete metadata schema refused")
 	}
-	until = time.Now().Add(3 * time.Second)
-	for w.written.Load() != 3 && time.Now().Before(until) {
-		time.Sleep(time.Millisecond)
-	}
+	settle(t, w, 3)
 	if written, failed := w.Health(); written != 3 || failed != 0 {
 		t.Fatal("later record poisoned by backoff")
 	}
@@ -107,10 +168,7 @@ func TestPolicyOmissionEmitsIncompleteMetadata(t *testing.T) {
 	if result.Error != "" || len(result.Incidents) != 1 {
 		t.Fatal("policy did not report omission")
 	}
-	until := time.Now().Add(2 * time.Second)
-	for w.written.Load() != 1 && time.Now().Before(until) {
-		time.Sleep(time.Millisecond)
-	}
+	settle(t, w, 1)
 	raw, err := os.ReadFile(filepath.Join(root, "sink/events.open.jsonl"))
 	if err != nil {
 		t.Fatal(err)

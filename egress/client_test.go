@@ -118,6 +118,7 @@ func TestFilterFailureRetainsOriginalAndReportsOffline(t *testing.T) {
 	original := map[string]any{"ordinary": "retained"}
 	out := c.FilterOrOriginal(context.Background(), original, FilterOptions{Mode: "value", Writer: writer})
 	writer.Close()
+	drained(t, writer)
 	if out.Status != "unprocessed" || out.Error != "unavailable" || len(out.Incidents) != 1 {
 		t.Fatal("missing original/report outcome")
 	}
