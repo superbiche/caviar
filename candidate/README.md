@@ -1,18 +1,19 @@
 # Candidate engine
 
 This directory is an experiment. It holds a faster version of the released
-engine in [`redact/`](../redact). Nothing imports it: the worker, the clients
-and the release still use `redact/`.
+engine in [`redact/`](../redact), and an opt-in profile that catches more
+secrets. Nothing imports it: the worker, the clients and the release still use
+`redact/`.
 
 It is a full copy on purpose. A change in `redact/` changes the qualified
 artifacts, which only a release can do. Beside it, the candidate can be tested
 and compared without touching them.
 
-## What changes
+## Speed: same output, less time
 
-The output does not. `TestCandidateIsTheReleasedEngine` compares both engines
-on random texts, for `full-1` and `fast-1`, in plain, findings and structured
-mode.
+For `full-1` and `fast-1` the output does not change.
+`TestCandidateIsTheReleasedEngine` compares both engines on random texts, in
+plain, findings and structured mode.
 
 The released engine reads each text about sixty times, once per literal it
 looks for. The candidate reads it once:
@@ -25,23 +26,64 @@ looks for. The candidate reads it once:
 - A text that holds one of the letters `K`, `ſ`, `ı`, `İ` no longer falls back
   to the slow search.
 
-## Speed
-
 Median time per text on real command outputs, old and new engines interleaved,
 on the same machine:
 
-| Text | `fast-1` 0.5.2 | `fast-1` candidate | `full-1` 0.5.2 | `full-1` candidate |
-| --- | ---: | ---: | ---: | ---: |
-| about 120 B | 3.9 µs | 0.3 µs | 10.3 µs | 0.4 µs |
-| about 2 KB | 23.3 µs | 3.3 µs | 82.3 µs | 4.3 µs |
-| about 8 KB | 71.7 µs | 11.2 µs | 278.6 µs | 16.3 µs |
-| about 28 KB | 273.8 µs | 39.1 µs | 950.8 µs | 51.2 µs |
+| Text | `fast-1` 0.5.2 | `fast-1` | `full-1` 0.5.2 | `full-1` | `full-2` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| about 110 B | 4.0 µs | 0.4 µs | 10.4 µs | 0.4 µs | 1.0 µs |
+| about 2 KB | 23.1 µs | 3.4 µs | 84.5 µs | 4.2 µs | 10.5 µs |
+| about 8 KB | 75.3 µs | 11.8 µs | 279.6 µs | 16.2 µs | 36.8 µs |
+| about 29 KB | 285.1 µs | 39.9 µs | 1002.5 µs | 53.3 µs | 130.8 µs |
 
-The candidate's `full-1` is faster than the released `fast-1`.
+Every candidate profile is faster than the released `fast-1`.
+
+## Detection: the profile `full-2`
+
+`full-2` runs the `full-1` table, then more rows on what it left:
+
+- `shapes.go`: about 115 token formats and key containers that the table does
+  not know (webhooks, OAuth secrets, password hashes, PGP and PuTTY keys…).
+- `named.go`: values that their name says are credentials, for more names
+  (`DB_PASS`, `passphrase`, `*_KEY`, `mot de passe`) in more places (PHP and
+  Ruby arrays, `define()`, XML, tables, name/value pairs, command flags).
+- `guards.go`: what `full-1` masks and `full-2` leaves readable, because it is
+  no credential: a value written in code (`Bearer ${token}`), the cursor of a
+  list (`nextPageToken`), a CSRF token, and a UUID under the bare key `secret`,
+  which some tools use as a document handle.
+
+The last guard is a trade: a few servers, such as old Keycloak versions, give
+UUIDs as client secrets. Under any other name (`client_secret`) they stay
+masked.
+
+Results on a blind test set of 521 texts with secrets and 240 ordinary ones.
+Another model wrote it without seeing this repository, and nobody read it while
+the rules were written. A secret counts as caught when less than half of it
+stays readable.
+
+| Profile | Secrets caught | Ordinary texts damaged |
+| --- | ---: | ---: |
+| `fast-1` | 249 of 521 (48 %) | 18 of 240 |
+| `full-1` | 339 of 521 (65 %) | 23 of 240 |
+| `full-2` | 472 of 521 (91 %) | 22 of 240 |
+
+The set was scored before the guards (472 caught, 26 damaged) and after them.
+The guards come from counts on real outputs and from the corpus, not from the
+set. On the `redact-v8` corpus, `full-2` keeps every marker of `full-1` and
+leaves readable all that a case says must stay.
+
+On about 53,000 real command outputs, the profiles write a marker in 598
+(`fast-1`), 940 (`full-1`) and 915 (`full-2`) of them.
+
+What `full-2` still misses is mostly a bare value with no name beside it, as
+`pass show x` prints. The engine cannot tell it from any other word.
 
 ## Adopting it
 
-1. Replace the files of `redact/` with these, and delete
-   `released_test.go`.
-2. Release as usual. The source digest changes, so every consumer pins the new
-   artifacts and profile digests. The rules version stays `redact-v8`.
+1. Replace the files of `redact/` with these, and delete `released_test.go`.
+2. For speed only, release as usual. The source digest changes, so every
+   consumer pins the new artifacts and profile digests. The rules version stays
+   `redact-v8`.
+3. For the detection rows, prefer the next rules version to a third permanent
+   profile. They need a contract text, corpus cases and a Python reference, as
+   every rules version does. `full-2` exists here to compare the two.

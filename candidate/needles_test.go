@@ -112,7 +112,7 @@ func TestNeedleIndexListsEveryOccurrence(t *testing.T) {
 
 // TestIndexedRowsMatchTheRegexPath compares the whole engine over the index
 // with the engine that searches every needle and prefix by regex, on dense
-// random texts, for both profiles.
+// random texts, for every profile.
 func TestIndexedRowsMatchTheRegexPath(t *testing.T) {
 	rng, pieces := newTestRand(0xca6), needlePieces()
 	fast, err := NewProfile([]byte("0123456789abcdef"), "fast-1")
@@ -122,7 +122,7 @@ func TestIndexedRowsMatchTheRegexPath(t *testing.T) {
 	defer func() { forceRegexPath = false }()
 	for i := 0; i < 12000; i++ {
 		s := rng.text(pieces, 1+i%40)
-		for _, r := range []*Redactor{keyed(), fast} {
+		for _, r := range []*Redactor{keyed(), fast, extended(t)} {
 			forceRegexPath = false
 			got, gotHits, gotErr := r.String(s)
 			forceRegexPath = true

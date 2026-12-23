@@ -656,6 +656,7 @@ var noOwned = &owned{}
 // document never leaves the trust domain.
 type Redactor struct {
 	fast         bool // explicit fast-1 subset; structural receiver rules are disabled
+	extended     bool // explicit full-2 superset (shapes.go, named.go)
 	hmacKey      []byte
 	ipad         []byte // HMAC inner/outer padded key blocks, derived once (P4: ~3 µs per marker on the 30 000-marker seeds)
 	opad         []byte
@@ -1515,8 +1516,9 @@ func needlesOf(rows []rule) *needleTable {
 
 // The needle table of each profile, built once and shared by its Redactors.
 var (
-	fullNeedles = sync.OnceValue(func() *needleTable { return needlesOf((&Redactor{}).profileRules()) })
-	fastNeedles = sync.OnceValue(func() *needleTable { return needlesOf((&Redactor{fast: true}).profileRules()) })
+	fullNeedles     = sync.OnceValue(func() *needleTable { return needlesOf((&Redactor{}).profileRules()) })
+	extendedNeedles = sync.OnceValue(func() *needleTable { return needlesOf((&Redactor{extended: true}).profileRules()) })
+	fastNeedles     = sync.OnceValue(func() *needleTable { return needlesOf((&Redactor{fast: true}).profileRules()) })
 )
 
 // rules is the table in contract order (§Order is law): shapes (rows 1–17) →
@@ -1618,7 +1620,8 @@ func (r *Redactor) applyRegex(ru *rule, d *document, counts map[string]int) stri
 				continue
 			}
 			secret := s[gs:ge]
-			if runeLen(secret) < ru.floor || exempt(secret) || marked(secret) || o.overlaps(loc[0], loc[1]) {
+			if runeLen(secret) < ru.floor || exempt(secret) || marked(secret) || o.overlaps(loc[0], loc[1]) ||
+				r.extended && ru.id == "bare-bearer-token" && handle(nameBefore(s, gs), secret) { // `--starting-token v`
 				continue
 			}
 			counts[ru.id]++
@@ -1730,6 +1733,9 @@ func (r *Redactor) walk(v any, counts map[string]int, underSecretKey bool, depth
 				return nil, err
 			}
 			secretKey := !r.fast && secretKeyRe.MatchString(k)
+			if sv, ok := val.(string); ok && secretKey && r.extended && (onlyReferences(sv) || handle(k, sv)) {
+				secretKey = false
+			}
 			lk := pyLower(k)
 			if sv, ok := val.(string); ok && secretKey {
 				w, err := r.whole(sv, "json-secret-field", counts)
@@ -1787,6 +1793,10 @@ func (r *Redactor) walk(v any, counts map[string]int, underSecretKey bool, depth
 			}
 			_, isMap := val.(map[string]any)
 			w, err := r.walk(val, counts, secretKey && isMap, depth+1)
+			if sv, ok := val.(string); ok && err == nil && r.extended && w == any(sv) && r.namedLeaf(t, k, sv) {
+				counts["named-secret"]++
+				w = r.appliedMarker("named-secret", sv)
+			}
 			if err != nil {
 				return nil, err
 			}

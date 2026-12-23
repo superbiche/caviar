@@ -76,6 +76,9 @@ func (r *Redactor) applySpans(s string, spans []span, o *owned) (string, map[str
 	if r.observations != nil {
 		onApplied = func(sp span) { r.record(sp.rule, r.observations.pending[sp]) }
 	}
+	if r.extended {
+		spans = keepSecrets(s, spans)
+	}
 	out, counts := applySpansObserved(s, spans, o, onApplied)
 	if r.observations != nil {
 		clear(r.observations.pending)

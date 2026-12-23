@@ -25,20 +25,25 @@ var fastRules = [...]string{
 
 // NewProfile explicitly selects coverage. New and legacy APIs remain full-1.
 func NewProfile(key []byte, name string) (*Redactor, error) {
-	if name != "full-1" && name != "fast-1" {
+	if name != "full-1" && name != "fast-1" && name != "full-2" {
 		return nil, ErrProfile
 	}
 	r := New(key)
-	r.fast = name == "fast-1"
+	r.fast, r.extended = name == "fast-1", name == "full-2"
 	r.table = r.profileRules()
 	if r.fast {
 		r.needles = fastNeedles()
+	} else if r.extended {
+		r.needles = extendedNeedles()
 	}
 	return r, nil
 }
 
 func (r *Redactor) profileRules() []rule {
 	all := r.rules()
+	if r.extended {
+		return append(all, r.extendedRules()...)
+	}
 	if !r.fast {
 		return all
 	}

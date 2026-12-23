@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Michel Tomas
+
+package redact
+
+import (
+	"encoding/base64"
+	"math/rand"
+	"regexp"
+	"regexp/syntax"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// witness writes a random text that a pattern matches, and where capture
+// group g of it lies. Classes are read in ASCII, letters and digits first.
+type witness struct {
+	rng  *rand.Rand
+	out  []byte
+	g    int
+	a, b int
+}
+
+func (w *witness) write(re *syntax.Regexp) {
+	times := func(lo, hi int) {
+		if hi < 0 || hi > lo+6 {
+			hi = lo + 6
+		}
+		for range lo + w.rng.Intn(hi-lo+1) {
+			w.write(re.Sub[0])
+		}
+	}
+	switch re.Op {
+	case syntax.OpLiteral:
+		w.out = append(w.out, string(re.Rune)...)
+	case syntax.OpCharClass, syntax.OpAnyCharNotNL:
+		in := func(c byte) bool {
+			for i := 0; i+1 < len(re.Rune); i += 2 {
+				if rune(c) >= re.Rune[i] && rune(c) <= re.Rune[i+1] {
+					return true
+				}
+			}
+			return re.Op == syntax.OpAnyCharNotNL
+		}
+		for range 64 {
+			if c := cAlnum[w.rng.Intn(len(cAlnum))]; in(c) {
+				w.out = append(w.out, c)
+				return
+			}
+		}
+		for c := byte(' '); c < 0x7f; c++ {
+			if in(c) {
+				w.out = append(w.out, c)
+				return
+			}
+		}
+		w.out = append(w.out, string(re.Rune[0])...)
+	case syntax.OpConcat:
+		for _, sub := range re.Sub {
+			w.write(sub)
+		}
+	case syntax.OpAlternate:
+		w.write(re.Sub[w.rng.Intn(len(re.Sub))])
+	case syntax.OpCapture:
+		if re.Cap == w.g {
+			w.a = len(w.out)
+		}
+		w.write(re.Sub[0])
+		if re.Cap == w.g {
+			w.b = len(w.out)
+		}
+	case syntax.OpStar:
+		times(0, -1)
+	case syntax.OpPlus:
+		times(1, -1)
+	case syntax.OpQuest:
+		times(0, 1)
+	case syntax.OpRepeat:
+		times(re.Min, re.Max)
+	}
+}
+
+// shapePrefix is the text a row expects before its needle.
+var shapePrefix = map[string]string{
+	"mailchimp-key":       synth(1, 32, "0123456789abcdef"),
+	"terraform-token":     synth(2, 14, cAlnum),
+	"telegram-bot-token":  "6123456789",
+	"azure-client-secret": "a1~",
+	"firebase-key":        synth(3, 14, cB64URL),
+}
+
+// TestEveryShapeCatchesItsOwnTexts writes random texts from each row's body
+// and checks that the profile hides them, whichever alternative they use. It
+// fails when a needle misses an alternative, or an edge refuses the format.
+func TestEveryShapeCatchesItsOwnTexts(t *testing.T) {
+	r := extended(t)
+	rng := rand.New(rand.NewSource(7))
+	for i := range shapeRows {
+		row := &shapeRows[i]
+		if row.group < 0 {
+			continue // the secret is before the body: TestNamedPlaces
+		}
+		re, err := syntax.Parse(row.body, syntax.Perl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prefix := shapePrefix[row.id]
+		if row.id == "newrelic-key" && strings.HasSuffix(row.body, "NRAL") {
+			prefix = synth(4, 32, "abcdef0123456789")
+		}
+		lead := "x " + prefix
+		switch row.id {
+		case "openssl-pass":
+			lead = "openssl enc -"
+			prefix = ""
+		case "cookie-flag":
+			lead = "curl https://x.io"
+		case "jwk-private":
+			lead = `{"kty":"EC",`
+		}
+		seen := 0
+		for try := 0; try < 4000 && seen < 60; try++ {
+			w := witness{rng: rng, g: max(row.group, 0)}
+			w.write(re)
+			body := string(w.out)
+			if row.id == "openssl-pass" {
+				body = strings.Replace(body, "pass:", "pass pass:", 1)
+				w.a, w.b = w.a+5, w.b+5
+			}
+			secret := body[w.a:max(w.b, w.a)]
+			if row.group == 0 {
+				secret = prefix + body
+			}
+			if row.id == "basic-auth" {
+				plain := "u:" + synth(uint32(try), 12, cAlnum)
+				body = "Basic " + base64.StdEncoding.EncodeToString([]byte(plain))
+				secret = body[6:]
+			}
+			if row.id == "cookie-flag" {
+				body = body[:w.a] + "sid=" + body[w.a:]
+				w.b += 4
+				secret = body[w.a:w.b]
+			}
+			text := lead + body + "\nend"
+			at := len(lead)
+			if m := matchAt(row.scan.anchored(), text, at); row.accept != nil && row.id != "openssl-pass" && (m == nil || !row.accept(text, m)) || exempt(secret) || templated(secret) {
+				continue
+			}
+			seen++
+			out := v8String(t, r, text)
+			if tail := secret[len(secret)/2:]; strings.Contains(out, secret) || len(tail) >= 12 && strings.Contains(out, tail) {
+				t.Errorf("%s: a text of the row's own body stays readable: %q -> %q", row.id, text, out)
+				break
+			}
+		}
+		if seen == 0 {
+			t.Errorf("%s (%.40s): no text accepted", row.id, row.body)
+		}
+	}
+}
+
+func v8String(t *testing.T, r *Redactor, in string) string {
+	t.Helper()
+	out, _, err := r.String(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// namedPlaces are texts where § is a credential that only its name, or the
+// command around it, gives away.
+var namedPlaces = []string{
+	"DB_PASS=§", "export DB_PASS='§'", "smtp_pass: §", "MYSQL_PWD=§", "GPG_PASSPHRASE=§", `{"passphrase": "§"}`, `{"pwd":"§"}`, "{\\\"db_pass\\\":\\\"§\\\"}",
+	"MEILI_MASTER_KEY=§x", "APP_KEY=base64:§§=", "PrivateKey = §§", "PresharedKey = §§=", "encryptionKey: §x", "'pass' => '§',", ":pass => \"§\"",
+	"define('AUTH_SALT', '§xx');", "{'passphrase': '§'}", strings.Join([]string{"Server=db", "Uid=app", "Pwd=§", "Port=1"}, ";"), "<pass>§</pass>", `<add key="DbPass" value="§" />`,
+	"<name>db_pass</name><value>§</value>", `<string name="smtp_pass">§</string>`, "- name: DB_PASS\n  value: §", `{"name":"DB_PASS","value":"§"}`, `"DB_PASS=§",`,
+	"| db_pass | § |", "db_pass\t§", "|smtppassword|§|", "(db_pass=§)", `x\npwd=§`, "The passphrase is §", "Le mot de passe est §", "Mot de passe : §", "mot de passe: `§`", "ALTER ROLE app PASSWORD '§';",
+	"API key: §", "Secret access key: §§", "const pass = process.env.DB_PASS || '§';", `var dbPass string = "§"`, `client.setPassphrase("§")`, "ENV DB_PASS §", "requirepass §",
+	"passphrase: |\n  §\n", "https://x.io/cb?db_pass=§&x=1", "--db-pass §", "--db-pass=§", "clé API : §", "jeton : §", "DB_PASS_2=§", "PASSWORD_CONFIRMATION=§",
+	"curl -u admin:§ https://x.io", "curl -sS --user admin:§ https://x.io", "sshpass -p § ssh root@x", "sshpass -p'§' ssh root@x", "redis-cli -h x -a § ping", "docker login -u a -p § r.io",
+	"mongosh --host x -p § db", "ldapsearch -x -D cn=a -w § -b dc=x", "smbclient -U a%§ //x/y", "machine x.io login bot password §", "machine x.io\n  login bot\n  password §\n",
+	"db.x.io:5432:app:app:§", "openssl rsa -in k -passin pass:§", "app:§@tcp(db:3306)/x", "htpasswd -b f admin §", "mc alias set s3 http://x admin §", "echo § | docker login --password-stdin",
+	"IDENTIFIED BY '§'", `smtp.login("a@b.c", "§")`, "Authorization: Basic †", urlOf("postgres", "a", "p?§#", "db/x"), "https://" + "§§@x.io/r.git", `curl -b "sid=§" https://x.io`,
+	"-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n§\n§\n-----END PGP PRIVATE KEY BLOCK-----", "---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----\n§\n---- END SSH2 ENCRYPTED PRIVATE KEY ----",
+	"Private-Lines: 1\n§\nPrivate-MAC: 00", "MIIEpAIBAAKCAQEA§§\n§§\n",
+}
+
+func placeText(place string, seed uint32) (text, secret string) {
+	secret = "k7" + synth(seed, 14, cAlnum) + "Q2"
+	basic := base64.StdEncoding.EncodeToString([]byte("admin:" + secret))
+	return strings.NewReplacer("§", secret, "†", basic).Replace(place), secret
+}
+
+// secretRun is a credential of a place, with the rest of the value it is in.
+var secretRun = regexp.MustCompile(`(?:p\?|sid=|MIIEpAIBAAKCAQEA)?[§†]+[x=#]*(?:\n§+)?`)
+
+func TestNamedPlaces(t *testing.T) {
+	r := extended(t)
+	for i, place := range namedPlaces {
+		for seed := range uint32(5) {
+			text, secret := placeText(place, uint32(i)*5+seed)
+			out := v8String(t, r, text)
+			hidden := secret
+			if strings.Contains(place, "†") {
+				hidden = base64.StdEncoding.EncodeToString([]byte("admin:" + secret))
+			}
+			if strings.Contains(out, hidden[len(hidden)/2:]) {
+				t.Errorf("readable: %q -> %q", text, out)
+				break
+			}
+			if !strings.Contains(place, "Private-") && !strings.Contains(place, "PRIVATE KEY") { // only the credential goes
+				want := secretRun.ReplaceAllString(strings.ReplaceAll(place, "base64:§", "§"), "§")
+				if got := markerRe.ReplaceAllString(out, "§"); got != want {
+					t.Errorf("%q: got %q, want %q", text, got, want)
+				}
+			}
+			if again := v8String(t, r, out); again != out {
+				t.Errorf("not idempotent: %q -> %q", out, again)
+			}
+		}
+	}
+}
+
+// TestNamedPlacesKeepOrdinaryText: names that hold no credential, and
+// credential names whose value is a word, a reference, a path or code.
+func TestNamedPlacesKeepOrdinaryText(t *testing.T) {
+	r := extended(t)
+	token := "k7" + synth(3, 22, cAlnum) + "Q2"
+	const uuid = "0b7c1f7e-9f0d-4a55-9d43-0a1b2c3d4e5f"
+	for _, in := range []string{
+		"pad_token: <|endoftext_01|>", "max_tokens: 4096000000", "passphrase: 'required|string|min:12'", "cache_key: " + token, "primary_key=" + token,
+		"public_key: " + token, "Sec-WebSocket-Key: " + token + "==", "idempotency-key: " + token, "React key: user-row-2026", "sort_key=created_at_desc",
+		"password = getpass.getpass()", "password: str = Field(min_length=12)", "passphrase = os.environ['GPG_PASSPHRASE']", "pass = ${DB_PASS_2026}", "DB_PASS={{ vault_db_pass1 }}",
+		"DB_PASS=$(cat /run/secrets/db1)", "SMTP_PASS=/run/secrets/smtp_pass1", "passphrase: ./keys/passphrase1.txt", "const pass = await readSecret('db-pass-2026')", "getPassword('service-account-2')",
+		"pass: 2026-12-23T10:00:00Z", "PASS: TestRedaction_Case12", "PASS internal/redact2 0.312s", "--- PASS: TestX (0.01s)", "bypass=Ab12cd34ef56",
+		"compass: heading-2026-north", "passenger: AB12CD34EF", "tokens: 123456789", "The password is stored in the vault", "The token is expired", "Le mot de passe est obligatoire",
+		"if password == other.password2 {", "password !== confirm2026", "std::pass::Manager2", "keyboard: azerty-2026-fr", "monkey=Ab12cd34ef56gh78", "ENCRYPTION_KEY=changeme", "encryption_key: aes-256-gcm",
+		"api_key_id: " + uuid, "signing_key_file: keys/signing-2026.pem", "salt rounds: 12", "mnemonic: the quick brown fox", "auth_key: k7Kc****Q2ab", "**DB_PASS** = **k7Kc2ab9Q2**", "db_pass: *default_pass1", "docker login -p \"$TOKEN\"", "curl -u \"$USER:$PASS\" https://x.io",
+		"curl -u admin https://x.io", "redis-cli -a $REDIS_PASS ping", "ssh -p 2222222 host", "basic YWJjZGVmZ2hpamts", "Basic authentication", "IDENTIFIED BY '%s'", "login(\"user\", \"name\")",
+		"https://api.x.io:8443?mail=a@b.c", "see https://user-documentation-pages@x.io", "echo aaaaaa | sha256sum", "pass:deliverables", "commit 9f3c2b1a7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a", "key-value-store-2026", "SG.ordinary.text",
+		"| next_token | " + token + " |", "| pad_token | " + token + " |", "tenant_key: " + uuid, "tenant_key: user-profile-settings-12", "passphrase: region=Ab12cd34ef", "DB_PASS=secret2::Value", "DB_PASS=2026-12-23T10:00:00Z",
+		"DB_PASS=smtp-pass1.txt", "PASS: 3f9a2b1c", "pass: 3f9a2b1c", `mnemonic: "the quick brown fox jumps"`, "DB_PASS == Ab12cd34ef", "DB_PASS==Ab12cd34ef", "DB_PASS=process.env.DB_PASS2", "dbPass: process.env.DB_PASS!", "smtpPass = process.env.SMTP_PASS!;", "DB_PASS=a2||null", "DB_PASS=DB_PASS2??fallback", "x-goog-credential=svc2%40proj.iam.gserviceaccount.com%2F20261008", "USER:PASSWORD@tcp(db:3306)/x", "passphrase=~Ab12cd34ef", "DB_PASS=required|string|min:12", "IDENTIFIED BY '%(db_password)s'", "IDENTIFIED BY '<%= db_pass1 %>'", "passphrase =~ Ab12cd34ef", "getPassphrase(\"k7Kc2ab9Q2\")",
+		"db_pass=" + strings.Repeat("A1b2", 80), "influx -precision rfc3339ab12", "sshpass -p /run/secrets/pass1 ssh a@b", "curl https://x.io; sort -u app:Ab12cd34ef", "curl https://x.io\nsort -u app:Ab12cd34ef",
+		"key-" + synth(5, 33, "0123456789abcdef"), synth(6, 33, "0123456789abcdef") + "-us12", "IDENTIFIED BY '${DB_PASSWORD}'", strings.Repeat("a1", 60) + "_db_pass=k7Kc2ab9Q2",
+		"-----BEGIN PGP PUBLIC KEY BLOCK-----\nmQGNBGk7a1b2\n-----END PGP PUBLIC KEY BLOCK-----", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGk7a1b2c3d4 a@b", `{"kid":"` + token + `","kty":"EC"}`,
+	} {
+		if out := v8String(t, r, in); out != in {
+			t.Errorf("damaged: %q -> %q", in, out)
+		}
+	}
+}
+
+// TestKeyBlockEnds: a block without its END line stops at the next block, and a
+// PuTTY key at its MAC.
+func TestKeyBlockEnds(t *testing.T) {
+	r := extended(t)
+	body := synth(8, 64, cAlnum)
+	for in, want := range map[string]string{
+		"a\n-----BEGIN PGP PRIVATE KEY BLOCK-----\n" + body + "\n-----BEGIN PGP PRIVATE KEY BLOCK-----\n" + body + "\n-----END PGP PRIVATE KEY BLOCK-----\nb": "a\n§§\nb",
+		"Public-Lines: 1\nPrivate-Lines: 1\n" + body + "\nPrivate-MAC: 00":                                                                                    "Public-Lines: 1\n§Private-MAC: 00",
+	} {
+		if got := markerRe.ReplaceAllString(v8String(t, r, in), "§"); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+// TestNamedLeaves: the same names in structured values.
+func TestNamedLeaves(t *testing.T) {
+	r := extended(t)
+	secret := "k7" + synth(9, 14, cAlnum) + "Q2"
+	github := "ghp_" + synth(10, 36, cAlnum)
+	in := map[string]any{
+		"auth_key": github, "db_pass": secret, "cacheKey": secret, "note": secret, "smtpPass": "changeme",
+		"env":    []any{map[string]any{"name": "SMTP_PASS", "value": secret}, map[string]any{"name": "REGION", "value": secret}},
+		"nested": map[string]any{"passphrase": secret, "cache_key": secret},
+	}
+	got, hits, err := r.Value(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := got.(map[string]any)
+	env, nested := out["env"].([]any), out["nested"].(map[string]any)
+	hidden := []any{out["db_pass"], env[0].(map[string]any)["value"], nested["passphrase"]}
+	for i, v := range hidden {
+		if !strings.HasPrefix(v.(string), "[REDACTED:named-secret:") {
+			t.Errorf("leaf %d stays readable: %q", i, v)
+		}
+	}
+	kept := []any{out["cacheKey"], out["note"], env[1].(map[string]any)["value"], nested["cache_key"]}
+	for i, v := range kept {
+		if v != any(secret) {
+			t.Errorf("ordinary leaf %d damaged: %q", i, v)
+		}
+	}
+	if v := out["auth_key"].(string); !strings.HasPrefix(v, "[REDACTED:github-token:") { // the full-1 marker stays
+		t.Errorf("auth_key: %q", v)
+	}
+	if out["smtpPass"] != "changeme" || len(hits) != 2 || hits[1].Rule != "named-secret" || hits[1].Count != 3 {
+		t.Errorf("counts %+v", hits)
+	}
+	again, _, err := r.Value(got)
+	if err != nil || again.(map[string]any)["db_pass"] != out["db_pass"] {
+		t.Error("structured redaction is not idempotent")
+	}
+}
+
+// TestExtendedKeepsEveryFullMarker: full-2 is full-1 and more rows after it.
+// But for the guards (guards.go), which these texts do not meet, every marker
+// full-1 writes is in the full-2 output, in the same order.
+func TestExtendedKeepsEveryFullMarker(t *testing.T) {
+	key := []byte("0123456789abcdef")
+	full, more := New(key), extended(t)
+	for i, row := range full.table {
+		if more.table[i].id != row.id {
+			t.Fatalf("row %d is %s in full-1 and %s in full-2", i, row.id, more.table[i].id)
+		}
+	}
+	rng := rand.New(rand.NewSource(11))
+	pieces := slices.Clone(namedPlaces)
+	pieces = append(pieces, "token=§", `"api_key": "§"`, "Authorization: Bearer §", "ghp_§§§", "password: §", urlOf("postgres", "u", "§", "h/d"), "--token §", "AKIA0123456789ABCDEF", " ", "\n", ";", `"`, "'", "=", ":")
+	added := 0
+	for n := range 4000 {
+		var b strings.Builder
+		for range 1 + rng.Intn(5) {
+			text, _ := placeText(pieces[rng.Intn(len(pieces))], uint32(n))
+			b.WriteString(text)
+			if rng.Intn(3) > 0 {
+				b.WriteByte('\n')
+			}
+		}
+		one, _, err := full.String(b.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		two := v8String(t, more, b.String())
+		if two != one {
+			added++
+		}
+		at := 0
+		for _, m := range markerRe.FindAllString(one, -1) {
+			j := strings.Index(two[at:], m)
+			if j < 0 {
+				t.Fatalf("full-2 lost %s\n  in  %q\n  one %q\n  two %q", m, b.String(), one, two)
+			}
+			at += j + len(m)
+		}
+	}
+	if added == 0 {
+		t.Fatal("no text needed a full-2 row")
+	}
+}
