@@ -31,6 +31,9 @@ func NewProfile(key []byte, name string) (*Redactor, error) {
 	r := New(key)
 	r.fast = name == "fast-1"
 	r.table = r.profileRules()
+	if r.fast {
+		r.needles = fastNeedles()
+	}
 	return r, nil
 }
 

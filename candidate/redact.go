@@ -68,6 +68,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -239,34 +240,20 @@ var (
 	pemHeaders = regexp.MustCompile(`^(?:\r?\n[A-Za-z][A-Za-z0-9-]*:[^\r\n]*)+\r?\n[ \t\r]*\n`)
 
 	// Prefix patterns: everything before the value; the value itself is captured by P1.
-	mysqlScan = regexp.MustCompile(ws + `-p|\\{0,15}["']|[;|&` + "`" + `]|\\[nr]`)
 	// The key locators start at the key's opening quote; its backslash run
 	// (the escape depth) is measured in code by escapeDepth.
 	secretKeyRe = pyRe(`(?i)^[A-Za-z0-9_-]*` + keyFamily + `$`)
-	quoteOpen   = regexp.MustCompile(`^(` + esc + `)"`)
 	quoteOrCtrl = regexp.MustCompile(`["\x00-\x1f]`) // P1 closer scan at depth 0: the next quote or control character
 	// P2 skip: the next token of a JSON container — a complete depth-0 string
 	// without control characters (same extent as P1), else one delimiter.
 	containerToken = regexp.MustCompile(`"(?:[^"\\\x00-\x1f]|\\[^\x00-\x1f])*"|["\\{}\[\]]`)
-	// P4: the depth-0 string scan in one match — group 1 is the closing quote
-	// (the first quote preceded by an even number of backslashes), group 2 the
-	// control character that leaves the value unclosed; neither when the body
-	// stops at a backslash before a control character or at the end.
-	stringScan = regexp.MustCompile(`^"(?:[^"\\\x00-\x1f]|\\[^\x00-\x1f])*(?:(")|([\x00-\x1f]))?`)
 	// url-credentials: the table's regex is the specification (RE2-clean,
 	// group 2 the password); the module scans from its `://` locator.
 	urlCredentialsRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]{0,31}:(?:\\?/){2}[^:@/?#` + wsChars + `\\]*:)([^@` + wsChars + `?#/"'\\]+)@`)
-	urlUserinfoEnd   = regexp.MustCompile(`[:@/?#` + wsChars + `\\]`)
-	urlPasswordEnd   = regexp.MustCompile(`[@` + wsChars + `?#/"'\\]`)
 	// jwt: the table's regex (group 0) and the locator the module scans from.
-	b64URLRun  = regexp.MustCompile(`^[A-Za-z0-9_-]+`)
-	numberRe   = regexp.MustCompile(`^-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?`)
-	bareRe     = regexp.MustCompile(`^[^` + wsChars + `'"\\]+`)
-	bareLineRe = regexp.MustCompile(`^[^\r\n"'\\]+`)
-	wsRe       = regexp.MustCompile(`^` + ws + `*`)
-	wsCommaRe  = regexp.MustCompile(`^[` + wsChars + `,]*`)
-	colonRe    = regexp.MustCompile(`^` + ws + `*:` + ws + `*`)
-	scalarRe   = regexp.MustCompile(`^[^,}\]` + wsChars + `]+`)
+	numberRe  = regexp.MustCompile(`^-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?`)
+	wsCommaRe = regexp.MustCompile(`^[` + wsChars + `,]*`)
+	scalarRe  = regexp.MustCompile(`^[^,}\]` + wsChars + `]+`)
 
 	completeReference = regexp.MustCompile(`^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$\{\{[^{}]*\}\}|\$\([^()]*\)|\{\{[^{}]*\}\}|\{env:[^{}]+\}|<[^<>]+>|%[A-Za-z_][A-Za-z0-9_]*%|op://[^` + wsChars + `]+)$`)
 	asterisks         = regexp.MustCompile(`^\*{3,}$`)
@@ -506,21 +493,20 @@ type capture struct {
 }
 
 // captureDepth0 is P1 for a value that opens with a quote at escape depth 0
-// (s[pos] == '"'): one stringScan match. The P2 walks call it directly for
+// (s[pos] == '"'): one plainStringEnd scan. The P2 walks call it directly for
 // their depth-0 strings; captureValue dispatches to it.
 func captureDepth0(s string, pos int, lines *lineEnds, lineEnd int) capture {
 	openEnd := pos + 1
 	if openEnd < len(s) && s[openEnd] == '\n' { // a quote right before a newline: unclosed, empty
 		return capture{openEnd, openEnd, "", ""}
 	}
-	sm := matchAt(stringScan, s, pos) // never nil: the body may be empty
-	e := sm[1]
-	if sm[2] >= 0 { // group 1: closed
-		return capture{openEnd, e - 1, s[openEnd : e-1], `"`}
+	e := plainStringEnd(s, openEnd)
+	if e < len(s) && s[e] == '"' {
+		return capture{openEnd, e, s[openEnd:e], `"`}
 	}
 	if lineEnd < 0 {
-		if sm[4] >= 0 && s[e-1] == '\n' { // the newline met IS the line end
-			lineEnd = e - 1
+		if e < len(s) && s[e] == '\n' { // the newline met IS the line end
+			lineEnd = e
 		} else {
 			lineEnd = lines.at(pos)
 		}
@@ -528,9 +514,12 @@ func captureDepth0(s string, pos int, lines *lineEnds, lineEnd int) capture {
 	return capture{openEnd, lineEnd, s[openEnd:lineEnd], ""}
 }
 
+// bareLexer is the end of the bare value that starts at i (bareEnd, bareLineEnd).
+type bareLexer func(s string, i int) int
+
 // captureValue is P1: the value starting at pos, never past the end of the
 // current line. lineEnd < 0 means "not known yet" (queried only when needed).
-func captureValue(s string, pos int, bare *regexp.Regexp, lines *lineEnds, lineEnd int) (capture, bool) {
+func captureValue(s string, pos int, bare bareLexer, lines *lineEnds, lineEnd int) (capture, bool) {
 	if pos >= len(s) {
 		return capture{}, false
 	}
@@ -538,8 +527,8 @@ func captureValue(s string, pos int, bare *regexp.Regexp, lines *lineEnds, lineE
 	if c == '"' || c == '\\' {
 		n, openEnd := 0, pos+1
 		if c == '\\' {
-			if m := matchAt(quoteOpen, s, pos); m != nil { // a backslash run of at most 63 then a quote
-				n, openEnd = m[3]-m[2], m[1]
+			if depth, end, ok := openQuote(s, pos); ok { // a backslash run of at most 63 then a quote
+				n, openEnd = depth, end
 			} else {
 				n = -1
 			}
@@ -572,8 +561,8 @@ func captureValue(s string, pos int, bare *regexp.Regexp, lines *lineEnds, lineE
 		}
 		return capture{openEnd, lineEnd, s[openEnd:lineEnd], ""}, true
 	}
-	if m := matchAt(bare, s, pos); m != nil && m[1] > m[0] { // the bare alphabets exclude the newline
-		return capture{m[0], m[1], s[m[0]:m[1]], ""}, true
+	if e := bare(s, pos); e > pos { // the bare alphabets exclude the newline
+		return capture{pos, e, s[pos:e], ""}, true
 	}
 	return capture{}, false
 }
@@ -616,6 +605,9 @@ func applySpans(s string, spans []span, o *owned) (string, map[string]int) {
 	return applySpansObserved(s, spans, o, nil)
 }
 func applySpansObserved(s string, spans []span, o *owned, onApplied func(span)) (string, map[string]int) {
+	if len(spans) == 0 {
+		return s, nil
+	}
 	sort.SliceStable(spans, func(i, j int) bool {
 		if spans[i].a != spans[j].a {
 			return spans[i].a < spans[j].a
@@ -669,6 +661,7 @@ type Redactor struct {
 	opad         []byte
 	observations *observations // per-operation state only in explicit findings API
 	table        []rule        // built once per Redactor (the regexes are package-level)
+	needles      *needleTable  // the literals of the table's rows
 }
 
 // New returns a Redactor. key may be nil (plain-hash fallback); a supplied key
@@ -693,7 +686,7 @@ func New(key []byte) *Redactor {
 			r.opad[i] ^= 0x5c
 		}
 	}
-	r.table = r.rules()
+	r.table, r.needles = r.rules(), fullNeedles()
 	return r
 }
 
@@ -797,9 +790,10 @@ func (r *Redactor) eligible(value string, floor int) bool {
 // block is truncated and ends at the first blank line after the header block,
 // else at the next BEGIN, else at the end of the document. Group-0 semantics:
 // the whole block is replaced, ownership is not tested.
-func (r *Redactor) pemApply(s string, counts map[string]int, _ *owned) (string, error) {
+func (r *Redactor) pemApply(d *document, counts map[string]int) (string, error) {
+	s := d.s
 	var spans []span
-	begin := scanPemBegin.scanner(s)
+	begin := scanPemBegin.scanner(d)
 	pos := 0
 	for pos < len(s) {
 		b := begin.search(pos)
@@ -837,15 +831,15 @@ func (r *Redactor) pemApply(s string, counts map[string]int, _ *owned) (string, 
 
 // ------------------------------------------------------------------ P1-based apply passes
 
-type applyFunc func(s string, counts map[string]int, o *owned) (string, error)
+type applyFunc func(d *document, counts map[string]int) (string, error)
 
 // valueApply is the P1 pass of a prefix row: each prefix match captures the
 // value after it (captureValue); search is re.search(s, pos) of the prefix.
-func (r *Redactor) valueApply(ruleID string, floor int, bare *regexp.Regexp, scanner func(string) func(int) []int, bareKept func(string, []int, int, int, string) bool) applyFunc {
-	return func(s string, counts map[string]int, o *owned) (string, error) {
+func (r *Redactor) valueApply(ruleID string, floor int, bare bareLexer, scanner func(*document) func(int) []int, bareKept func(string, []int, int, int, string) bool) applyFunc {
+	return func(d *document, counts map[string]int) (string, error) {
 		var spans []span
-		lines := newLineEnds(s)
-		search := scanner(s)
+		s, o, lines := d.s, d.owned(), d.lineEnds()
+		search := scanner(d)
 		pos := 0
 		for pos < len(s) {
 			m := search(pos)
@@ -910,7 +904,7 @@ func regionIsCommand(s string, start, end int) bool {
 		start++
 	}
 	// Anchored matching is bounded by a command word, not a new document scan.
-	m := matchAt(scanMysqlWord.anchored, s[:end], start)
+	m := matchAt(scanMysqlWord.anchored(), s[:end], start)
 	return m != nil && pyBoundaryAt(s, start) && pyBoundaryAt(s, m[1])
 }
 func quotePartner(s string, start, limit int, qc byte, k int) int {
@@ -934,10 +928,10 @@ func quotePartner(s string, start, limit int, qc byte, k int) int {
 
 // mysqlApply scans only this command, skipping balanced argument quotes.
 // Failed partner searches are memoized by quote/run/line to preserve P4.
-func (r *Redactor) mysqlApply(s string, counts map[string]int, o *owned) (string, error) {
+func (r *Redactor) mysqlApply(d *document, counts map[string]int) (string, error) {
 	var spans []span
-	lines := newLineEnds(s)
-	words := scanMysqlWord.scanner(s)
+	s, o, lines := d.s, d.owned(), d.lineEnds()
+	words := scanMysqlWord.scanner(d)
 	unmatched := map[[3]int]bool{}
 	pos := 0
 	for pos < len(s) {
@@ -949,8 +943,8 @@ func (r *Redactor) mysqlApply(s string, counts map[string]int, o *owned) (string
 		limit := min(len(s), lineEnd+3)
 		q, pend, stop := m[1], -1, lineEnd
 		for {
-			h := findBounded(mysqlScan, s, q, limit)
-			if h == nil || h[0] > lineEnd {
+			var h [2]int // the next `\s-p`, quote or command end
+			if h[0], h[1] = mysqlStop(s, q, limit); h[0] < 0 || h[0] > lineEnd {
 				break
 			}
 			c := s[h[0]]
@@ -1006,7 +1000,7 @@ func (r *Redactor) mysqlApply(s string, counts map[string]int, o *owned) (string
 		if pend <= lineEnd {
 			known = lineEnd
 		}
-		cap, ok := captureValue(s, pend, bareRe, lines, known)
+		cap, ok := captureValue(s, pend, bareEnd, lines, known)
 		if !ok || cap.vs != pend || strings.ContainsRune("-;|&`", rune(cap.value[0])) {
 			pos = pend
 			continue
@@ -1023,9 +1017,10 @@ func (r *Redactor) mysqlApply(s string, counts map[string]int, o *owned) (string
 
 // urlCredentialsApply scans url-credentials from each `://` (urlCredentialsRe
 // is the specification; the match it finds is unique per `://`).
-func (r *Redactor) urlCredentialsApply(s string, counts map[string]int, o *owned) (string, error) {
+func (r *Redactor) urlCredentialsApply(d *document, counts map[string]int) (string, error) {
 	var spans []span
-	locate := scanURLLocate.scanner(s)
+	s, o := d.s, d.owned()
+	locate := scanURLLocate.scanner(d)
 	pos := 0
 	for pos < len(s) {
 		lm := locate.search(pos)
@@ -1048,21 +1043,20 @@ func (r *Redactor) urlCredentialsApply(s string, counts map[string]int, o *owned
 		if start < 0 {
 			continue
 		}
-		um := findBounded(urlUserinfoEnd, s, lm[1], len(s))
-		if um == nil || s[um[0]] != ':' {
+		ue := scanTo(s, lm[1], userinfoStops)
+		if ue >= len(s) || s[ue] != ':' {
 			continue
 		}
-		ps := um[1]
-		pm := findBounded(urlPasswordEnd, s, ps, len(s))
-		if pm == nil || s[pm[0]] != '@' || pm[0] == ps {
+		ps := ue + 1
+		pe := scanTo(s, ps, passwordStops)
+		if pe >= len(s) || s[pe] != '@' || pe == ps {
 			continue
 		}
-		pe := pm[0]
 		secret := s[ps:pe]
-		if !exempt(secret) && !urlTemplatePassword(secret) && !marked(secret) && !o.overlaps(start, pm[1]) {
+		if !exempt(secret) && !urlTemplatePassword(secret) && !marked(secret) && !o.overlaps(start, pe+1) {
 			spans = append(spans, r.captureSpan(ps, pe, "url-credentials", secret))
 		}
-		pos = pm[1]
+		pos = pe + 1
 	}
 	out, applied := r.applySpans(s, spans, o)
 	merge(counts, applied)
@@ -1071,9 +1065,10 @@ func (r *Redactor) urlCredentialsApply(s string, counts map[string]int, o *owned
 
 // jwtApply (group 0) scans from each word-boundary `eyJ`; after a failed
 // attempt the base64url run containing the start is skipped.
-func (r *Redactor) jwtApply(s string, counts map[string]int, _ *owned) (string, error) {
+func (r *Redactor) jwtApply(d *document, counts map[string]int) (string, error) {
+	s := d.s
 	var spans []span
-	sc := scanJwt.scanner(s)
+	sc := scanJwt.scanner(d)
 	pos := 0
 	for pos < len(s) {
 		c, which := sc.next(pos)
@@ -1089,45 +1084,41 @@ func (r *Redactor) jwtApply(s string, counts map[string]int, _ *owned) (string, 
 			continue
 		}
 		sc.skipCandidate(which)
-		if run := matchAt(b64URLRun, s, c); run != nil {
-			pos = run[1] // P4: every later start inside the run fails the same way
-		} else {
-			pos = c + 1
-		}
+		pos = base64URLEnd(s, c) // P4: every later start inside the run fails the same way
 	}
 	out, applied := r.applySpans(s, spans, noOwned)
 	merge(counts, applied)
 	return out, nil
 }
 
-func (r *Redactor) jsonSecretFieldApply(s string, counts map[string]int, o *owned) (string, error) {
+func (r *Redactor) jsonSecretFieldApply(d *document, counts map[string]int) (string, error) {
 	var spans []span
-	lines := newLineEnds(s)
-	locate := scanJSONLocate.scanner(s)
+	s, o, lines := d.s, d.owned(), d.lineEnds()
+	locate := scanJSONLocate.scanner(d)
 	pos := 0
 	for pos < len(s) {
-		m := locate.search(pos)
-		if m == nil {
+		start, end, ok := locate.search(pos)
+		if !ok {
 			break
 		}
-		depth := escapeDepth(s, m[0])
+		depth := escapeDepth(s, start)
 		if depth < 0 {
-			pos = m[1]
+			pos = end
 			continue
 		}
-		if matchAt(quoteOpen, s, m[1]) != nil {
-			cap, ok := captureValue(s, m[1], bareRe, lines, -1)
+		if _, _, quoted := openQuote(s, end); quoted {
+			cap, ok := captureValue(s, end, bareEnd, lines, -1)
 			if !ok {
-				pos = m[1]
+				pos = end
 				continue
 			}
-			if r.eligible(cap.value, Floor) && !o.overlaps(m[0], cap.ve) {
+			if r.eligible(cap.value, Floor) && !o.overlaps(start, cap.ve) {
 				spans = append(spans, r.captureSpan(cap.vs, cap.ve, "json-secret-field", cap.value))
 			}
-			pos = max(cap.ve, m[1])
+			pos = max(cap.ve, end)
 			continue
 		}
-		if nm := matchAt(numberRe, s, m[1]); nm != nil && nm[1]-nm[0] >= Floor && !o.overlaps(m[0], nm[1]) {
+		if nm := matchAt(numberRe, s, end); nm != nil && nm[1]-nm[0] >= Floor && !o.overlaps(start, nm[1]) {
 			q := strings.Repeat(`\`, depth) + `"` // the key's escape depth, so the text stays JSON at that depth
 			num := s[nm[0]:nm[1]]
 			sp := r.captureSpan(nm[0], nm[1], "json-secret-field", num)
@@ -1145,7 +1136,7 @@ func (r *Redactor) jsonSecretFieldApply(s string, counts map[string]int, o *owne
 			pos = nm[1]
 			continue
 		}
-		pos = m[1]
+		pos = end
 	}
 	out, applied := r.applySpans(s, spans, o)
 	merge(counts, applied)
@@ -1162,30 +1153,30 @@ type p2state struct {
 	lines     *lineEnds
 }
 
-func (r *Redactor) jsonSchemaDefaultApply(s string, counts map[string]int, o *owned) (string, error) {
-	st := &p2state{r: r, s: s, skipCache: map[int]int{}, lines: newLineEnds(s)}
+func (r *Redactor) jsonSchemaDefaultApply(d *document, counts map[string]int) (string, error) {
+	s, o := d.s, d.owned()
+	st := &p2state{r: r, s: s, skipCache: map[int]int{}, lines: d.lineEnds()}
 	var openEnds []int // extents of the located secret-named objects that enclose pos
-	locate := scanJSONSchemaObj.scanner(s)
+	locate := scanJSONSchemaObj.scanner(d)
 	pos := 0
 	for pos < len(s) {
-		m := locate.search(pos)
-		if m == nil {
+		start, end, ok := locate.search(pos)
+		if !ok {
 			break
 		}
-		depth := escapeDepth(s, m[0])
+		depth := escapeDepth(s, start)
 		if depth < 0 {
-			pos = m[1]
+			pos = end
 			continue
 		}
-		for len(openEnds) > 0 && openEnds[len(openEnds)-1] <= m[0] {
+		for len(openEnds) > 0 && openEnds[len(openEnds)-1] <= start {
 			openEnds = openEnds[:len(openEnds)-1]
 		}
 		if len(openEnds) >= MaxNesting {
 			return "", fmt.Errorf("%w: more than %d enclosing secret-named objects", ErrDepth, MaxNesting)
 		}
-		end := st.collectSchemaSpans(m[1], depth)
-		openEnds = append(openEnds, end)
-		pos = m[1] // continue INSIDE the object: nested secret-named properties are located too
+		openEnds = append(openEnds, st.collectSchemaSpans(end, depth))
+		pos = end // continue INSIDE the object: nested secret-named properties are located too
 	}
 	out, applied := r.applySpans(s, st.spans, o)
 	merge(counts, applied)
@@ -1200,7 +1191,7 @@ func (st *p2state) collectSchemaSpans(pos, n int) int {
 	i := pos
 	for {
 		if i < len(s) && isSpaceAt(s, i) {
-			i = matchAt(wsRe, s, i)[1]
+			i = spaceEnd(s, i)
 		}
 		if i >= len(s) {
 			return len(s)
@@ -1215,8 +1206,8 @@ func (st *p2state) collectSchemaSpans(pos, n int) int {
 		var key string
 		kend := -1
 		if n == 0 && s[i] == '"' {
-			if m := matchAt(stringScan, s, i); m != nil && m[2] >= 0 { // a closed plain key in one match
-				key, kend = s[i+1:m[1]-1], m[1]
+			if e := plainStringEnd(s, i+1); e < len(s) && s[e] == '"' { // a closed plain key in one scan
+				key, kend = s[i+1:e], e+1
 			}
 		}
 		if kend < 0 {
@@ -1225,16 +1216,16 @@ func (st *p2state) collectSchemaSpans(pos, n int) int {
 				return len(s)
 			}
 		}
-		cm := matchAt(colonRe, s, kend)
-		if cm == nil || cm[1] >= len(s) {
+		vpos := colonEnd(s, kend)
+		if vpos < 0 || vpos >= len(s) {
 			return len(s)
 		}
-		vpos := cm[1]
+		_, _, quoted := openQuote(s, vpos)
 		lkey := pyLower(key)
 		var nxt int
 		switch {
-		case schemaScalarKeys[lkey] && matchAt(quoteOpen, s, vpos) != nil:
-			cap, ok := captureValue(s, vpos, bareRe, st.lines, -1)
+		case schemaScalarKeys[lkey] && quoted:
+			cap, ok := captureValue(s, vpos, bareEnd, st.lines, -1)
 			if !ok {
 				return len(s)
 			}
@@ -1244,8 +1235,8 @@ func (st *p2state) collectSchemaSpans(pos, n int) int {
 			nxt = cap.ve + len(cap.closer)
 		case schemaListKeys[lkey] && s[vpos] == '[':
 			nxt = st.collectListSpans(vpos+1, n)
-		case !safeObjectKeys[lkey] && matchAt(quoteOpen, s, vpos) != nil:
-			cap, ok := captureValue(s, vpos, bareRe, st.lines, -1)
+		case !safeObjectKeys[lkey] && quoted:
+			cap, ok := captureValue(s, vpos, bareEnd, st.lines, -1)
 			if !ok {
 				return len(s)
 			}
@@ -1266,11 +1257,11 @@ func (st *p2state) collectSchemaSpans(pos, n int) int {
 // keyAtDepth reads a quoted key at escape depth n starting at i; kend < 0 on
 // a malformed key.
 func (st *p2state) keyAtDepth(i, n int) (string, int) {
-	km := matchAt(quoteOpen, st.s, i)
-	if km == nil || km[3]-km[2] != n {
+	depth, open, ok := openQuote(st.s, i)
+	if !ok || depth != n {
 		return "", -1
 	}
-	key, kend, ok := findJSONValueClose(st.s, km[1], n, st.lines.at(km[1]), false)
+	key, kend, ok := findJSONValueClose(st.s, open, n, st.lines.at(open), false)
 	if !ok {
 		return "", -1
 	}
@@ -1307,8 +1298,8 @@ func (st *p2state) collectListSpans(pos, n int) int {
 				st.spans = append(st.spans, st.r.captureSpan(cap.vs, cap.ve, "json-schema-default", cap.value))
 			}
 			nxt = cap.ve + len(cap.closer)
-		} else if matchAt(quoteOpen, s, j) != nil {
-			cap, ok := captureValue(s, j, bareRe, st.lines, -1)
+		} else if _, _, quoted := openQuote(s, j); quoted {
+			cap, ok := captureValue(s, j, bareEnd, st.lines, -1)
 			if !ok {
 				return -1
 			}
@@ -1334,8 +1325,8 @@ func (st *p2state) skipValue(pos int) int {
 	if pos >= len(s) {
 		return -1
 	}
-	if matchAt(quoteOpen, s, pos) != nil {
-		cap, ok := captureValue(s, pos, bareRe, st.lines, -1)
+	if _, _, quoted := openQuote(s, pos); quoted {
+		cap, ok := captureValue(s, pos, bareEnd, st.lines, -1)
 		if !ok {
 			return -1
 		}
@@ -1365,7 +1356,7 @@ func (st *p2state) skipValue(pos int) int {
 					j++
 				}
 				if j < len(s) && s[j] == '"' && j-i <= MaxEscapeBackslashes {
-					if cap, ok := captureValue(s, i, bareRe, st.lines, -1); ok {
+					if cap, ok := captureValue(s, i, bareEnd, st.lines, -1); ok {
 						i = cap.ve + len(cap.closer)
 					} else {
 						i++
@@ -1375,7 +1366,7 @@ func (st *p2state) skipValue(pos int) int {
 				}
 				continue
 			case c == '"':
-				if cap, ok := captureValue(s, i, bareRe, st.lines, -1); ok {
+				if cap, ok := captureValue(s, i, bareEnd, st.lines, -1); ok {
 					i = cap.ve + len(cap.closer)
 				} else {
 					i++
@@ -1447,22 +1438,22 @@ var (
 			}
 			return []int{m[1]}
 		}})
-	scanSignedURLParam  = newCandidateScan(candidateSpec{body: `(?i)((?:[?&#]|&amp;?|&#0*38;?|&#x0*26;?|\\u0026)(?:X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token|X-Goog-Signature|signature|sig|code|pwd|auth|key)=)([^&` + wsChars + `"'\\<>]+)`, needles: []string{"?", "&", "#", `\`}, ci: true})
+	scanSignedURLParam  = newCandidateScan(candidateSpec{body: `(?i)((?:[?&#]|&amp;?|&#0*38;?|&#x0*26;?|\\u0026)(?:X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token|X-Goog-Signature|signature|sig|code|pwd|auth|key)=)([^&` + wsChars + `"'\\<>]+)`, needles: signedURLNeedles(), ci: true})
 	scanBearerHeader    = newCandidateScan(candidateSpec{body: `(?i)(authorization` + ws + `*[:=]` + ws + `*"?bearer` + ws + `+)([A-Za-z0-9._~+/-]{8,}=*)`, needles: []string{"authorization"}, ci: true, wordStart: true})
 	scanBareBearerToken = newCandidateScan(candidateSpec{body: `(?i)(?:bearer[ \t]+([A-Za-z0-9._~+/-]{16,}=*)|token[ \t]+([A-Za-z0-9._~+/-]{20,}=*))`, needles: []string{"bearer", "token"}, ci: true, wordStart: true})
 	scanHeaderPrefix    = newCandidateScan(candidateSpec{body: `(?im)` + headerNames + ws + `*:[ \t]*(?:(?:basic|bearer|token|digest)[ \t]+)?`, needles: headerNeedles, ci: true, wordStart: true})
 	// Locators of the apply passes.
 	scanPemBegin  = newCandidateScan(candidateSpec{body: `-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----`, needles: []string{"-----BEGIN "}})
-	scanURLLocate = newCandidateScan(candidateSpec{body: `:(?:\\?/){2}`, needles: []string{":"}})
+	scanURLLocate = newCandidateScan(candidateSpec{body: `:(?:\\?/){2}`, needles: []string{"://", `:/\`, `:\/`}})
 	scanJwt       = newCandidateScan(candidateSpec{body: `eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.([A-Za-z0-9_-]{5,})`, needles: []string{"eyJ"}, wordStart: true, wordEnd: true, tailGroup: 1, tailMin: 5})
 	scanMysqlWord = newCandidateScan(candidateSpec{body: `(?im)(?:mysqldump|mysqladmin|mysql|mariadb)`, needles: []string{"mysql", "mariadb"}, ci: true, wordStart: true, wordEnd: true}) // longest alternatives first: one candidate end
 	// Prefix rows: the match starts before the family word; the tail is the
 	// maximal extent of the pattern after the word.
 	scanAssignPrefix = newPrefixScan(
 		`(?im)(?:^|[^A-Za-z0-9_.-])(?:(?:export|const|let|var|local|readonly|set)`+ws+`+)?[A-Za-z0-9_.]*`+envFamily+`[A-Za-z0-9_]*[ \t]*[=:][ \t]*`,
-		runTail{regexp.MustCompile(`^[ \t]*[=:][ \t]*`)}, assignStart{}, envFamilyNeedles...)
-	scanJSONLocate    = newPrefixScan(`(?i)("[A-Za-z0-9_-]*`+keyFamily+esc+`"`+ws+`*:`+ws+`*)`, newRegexTail(esc+`"`+ws+`*:`+ws+`*`), jsonKeyStart{}, keyFamilyNeedles...)
-	scanJSONSchemaObj = newPrefixScan(`(?i)"[A-Za-z0-9_-]*`+keyFamily+esc+`"`+ws+`*:`+ws+`*\{`, newRegexTail(esc+`"`+ws+`*:`+ws+`*\{`), jsonKeyStart{}, keyFamilyNeedles...)
+		runTail{}, assignStart{}, envFamilyNeedles...)
+	scanJSONLocate    = newPrefixScan(`(?i)("[A-Za-z0-9_-]*`+keyFamily+esc+`"`+ws+`*:`+ws+`*)`, quoteTail{}, jsonKeyStart{}, keyFamilyNeedles...)
+	scanJSONSchemaObj = newPrefixScan(`(?i)"[A-Za-z0-9_-]*`+keyFamily+esc+`"`+ws+`*:`+ws+`*\{`, quoteTail{object: true}, jsonKeyStart{}, keyFamilyNeedles...)
 )
 
 // The literal needles of the `(?i)` families, lowercase: every match of the
@@ -1476,14 +1467,57 @@ var (
 		"x-goog-api-key", "x-amz-security-token", "private-token", "x-csrf-token", "x-xsrf-token"}
 )
 
+// signedURLNeedles are the starts of a signed-url-param match: a parameter
+// separator with the parameter's name, or an encoded `&` (`&amp;`, `&#38;`,
+// `&#x26;`, `\u0026`).
+func signedURLNeedles() []string {
+	out := []string{"&amp", "&#0", "&#3", "&#x", `\u0026`}
+	for _, sep := range []string{"?", "&", "#"} {
+		for _, name := range []string{"x-amz-signature", "x-amz-credential", "x-amz-security-token", "x-goog-signature",
+			"signature", "sig", "code", "pwd", "auth", "key"} {
+			out = append(out, sep+name+"=")
+		}
+	}
+	return out
+}
+
 type rule struct {
 	id            string
 	scan          *candidateScan // a regex row: the table's regex and its locator
+	locate        rowLocator     // an apply row: the locator its candidates come from
 	group         int            // the capture group holding the secret; 0 redacts the whole match
 	fallbackGroup int            // alternative capture when group did not participate
 	floor         int
 	apply         applyFunc
 }
+
+// rowLocator is the locator of a row: a row whose needles are absent is not run.
+type rowLocator interface {
+	needles() needleGroup
+	absent(d *document) bool
+}
+
+func (ru *rule) locator() rowLocator {
+	if ru.scan != nil {
+		return ru.scan
+	}
+	return ru.locate
+}
+
+// needlesOf is the needle table of a list of rows, with the marker's own.
+func needlesOf(rows []rule) *needleTable {
+	groups := []needleGroup{markerNeedles}
+	for i := range rows {
+		groups = append(groups, rows[i].locator().needles())
+	}
+	return newNeedleTable(groups)
+}
+
+// The needle table of each profile, built once and shared by its Redactors.
+var (
+	fullNeedles = sync.OnceValue(func() *needleTable { return needlesOf((&Redactor{}).profileRules()) })
+	fastNeedles = sync.OnceValue(func() *needleTable { return needlesOf((&Redactor{fast: true}).profileRules()) })
+)
 
 // rules is the table in contract order (§Order is law): shapes (rows 1–17) →
 // signed-url-param → bearer-header → header-credential → json-secret-field →
@@ -1491,10 +1525,10 @@ type rule struct {
 // cli-flag-secret → mysql-p-flag → env-secret-assignment → bare-bearer-token.
 func (r *Redactor) rules() []rule {
 	return []rule{
-		{id: "pem-block", apply: r.pemApply},
+		{id: "pem-block", locate: scanPemBegin, apply: r.pemApply},
 		{id: "github-stateless-token", scan: scanGithubStatelessToken}, // v8: before jwt, which would otherwise take its tail
 		{id: "gitlab-job-token", scan: scanGitlabJobToken},             // v8: before jwt, for the JWT job-token form
-		{id: "jwt", apply: r.jwtApply},
+		{id: "jwt", locate: scanJwt, apply: r.jwtApply},
 		{id: "aws-access-key", scan: scanAwsAccessKey},
 		{id: "openai-key", scan: scanOpenaiKey},
 		{id: "github-token", scan: scanGithubToken},
@@ -1515,13 +1549,13 @@ func (r *Redactor) rules() []rule {
 		{id: "antiphon-capability-token", scan: scanAntiphonCapability},
 		{id: "signed-url-param", scan: scanSignedURLParam, group: 2, floor: Floor},
 		{id: "bearer-header", scan: scanBearerHeader, group: 2},
-		{id: "header-credential", apply: r.valueApply("header-credential", Floor, bareLineRe, func(s string) func(int) []int { return scanHeaderPrefix.scanner(s).search }, func(_ string, _ []int, _, _ int, value string) bool { return headerProse.MatchString(value) })},
-		{id: "json-secret-field", apply: r.jsonSecretFieldApply},
-		{id: "json-schema-default", apply: r.jsonSchemaDefaultApply}, // also emits json-secret-object spans (P2)
-		{id: "url-credentials", apply: r.urlCredentialsApply},
-		{id: "cli-flag-secret", apply: r.valueApply("cli-flag-secret", Floor, bareRe, cliPrefixFinder, nil)},
-		{id: "mysql-p-flag", apply: r.mysqlApply},
-		{id: "env-secret-assignment", apply: r.valueApply("env-secret-assignment", Floor, bareRe, assignPrefixFinder, assignBareKept)},
+		{id: "header-credential", locate: scanHeaderPrefix, apply: r.valueApply("header-credential", Floor, bareLineEnd, func(d *document) func(int) []int { return scanHeaderPrefix.scanner(d).search }, func(_ string, _ []int, _, _ int, value string) bool { return headerProse.MatchString(value) })},
+		{id: "json-secret-field", locate: scanJSONLocate, apply: r.jsonSecretFieldApply},
+		{id: "json-schema-default", locate: scanJSONSchemaObj, apply: r.jsonSchemaDefaultApply}, // also emits json-secret-object spans (P2)
+		{id: "url-credentials", locate: scanURLLocate, apply: r.urlCredentialsApply},
+		{id: "cli-flag-secret", locate: cliNames, apply: r.valueApply("cli-flag-secret", Floor, bareEnd, cliPrefixFinder, nil)},
+		{id: "mysql-p-flag", locate: scanMysqlWord, apply: r.mysqlApply},
+		{id: "env-secret-assignment", locate: scanAssignPrefix, apply: r.valueApply("env-secret-assignment", Floor, bareEnd, assignPrefixFinder, assignBareKept)},
 		{id: "bare-bearer-token", scan: scanBareBearerToken, group: 1, fallbackGroup: 2},
 	}
 }
@@ -1531,38 +1565,46 @@ func (r *Redactor) rules() []rule {
 // String redacts one plain-text document and reports per-rule hit counts. The
 // error is ErrDepth: no partially redacted result is returned; caller policy reports it.
 func (r *Redactor) String(s string) (string, []Hit, error) {
-	if runeLen(s) < MinMatchChars { // no rule can change a shorter document
+	if len(s) < MinMatchChars*utf8.UTFMax && runeLen(s) < MinMatchChars { // no rule can change a shorter document
 		return s, nil, nil
 	}
-	counts := map[string]int{}
-	// P0: markers present before this rule runs. The index depends only on
-	// the text, so it is rebuilt only after a rule changed the text.
-	var o *owned
-	ownedOf := ""
-	for _, ru := range r.table {
-		if o == nil || s != ownedOf {
-			o = newOwned(s)
-			ownedOf = s
-		}
-		if ru.apply != nil {
-			var err error
-			s, err = ru.apply(s, counts, o)
-			if err != nil {
-				return "", nil, err
-			}
+	var counts map[string]int
+	d := newDocument(r.needles, s)
+	defer d.release()
+	for i := range r.table {
+		ru := &r.table[i]
+		if ru.locator().absent(d) {
 			continue
 		}
-		s = r.applyRegex(ru, s, counts, o)
+		if counts == nil {
+			counts = map[string]int{}
+		}
+		out := ""
+		if ru.apply != nil {
+			var err error
+			if out, err = ru.apply(d, counts); err != nil {
+				return "", nil, err
+			}
+		} else {
+			out = r.applyRegex(ru, d, counts)
+		}
+		// The index, the markers present before the next rule runs (P0) and the
+		// line ends depend only on the text: rebuilt only after a rule changed it.
+		if out != d.s {
+			d.set(out)
+		}
 	}
-	return s, hitsFromCounts(counts), nil
+	return d.s, hitsFromCounts(counts), nil
 }
 
 // applyRegex is the re.sub pass of a regex row (group 0 or a capture group).
-func (r *Redactor) applyRegex(ru rule, s string, counts map[string]int, o *owned) string {
-	locs := ru.scan.findAll(s)
+func (r *Redactor) applyRegex(ru *rule, d *document, counts map[string]int) string {
+	s := d.s
+	locs := ru.scan.findAll(d)
 	if len(locs) == 0 {
 		return s
 	}
+	o := d.owned()
 	var out strings.Builder
 	out.Grow(len(s))
 	last := 0

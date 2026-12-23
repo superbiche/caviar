@@ -30,15 +30,16 @@ func TestPerfRows(t *testing.T) {
 			continue
 		}
 		in := s.text(t)
-		for _, ru := range r.table {
-			ru := ru
+		for i := range r.table {
+			ru := &r.table[i]
 			ms := medianMsN(10, func() {
 				counts := map[string]int{}
-				o := newOwned(in)
+				d := newDocument(allNeedles(), in)
+				defer d.release()
 				if ru.apply != nil {
-					_, _ = ru.apply(in, counts, o)
+					_, _ = ru.apply(d, counts)
 				} else {
-					_ = r.applyRegex(ru, in, counts, o)
+					_ = r.applyRegex(ru, d, counts)
 				}
 			})
 			cells = append(cells, cell{s.ID, ru.id, ms})

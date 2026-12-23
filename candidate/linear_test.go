@@ -230,15 +230,16 @@ func TestLinearRowAttribution(t *testing.T) {
 			ms   float64
 		}
 		var cells []cell
-		for _, ru := range r.table {
-			ru := ru
+		for i := range r.table {
+			ru := &r.table[i]
 			ms := bestMs(1, func() {
 				counts := map[string]int{}
-				o := newOwned(in)
+				d := newDocument(allNeedles(), in)
+				defer d.release()
 				if ru.apply != nil {
-					_, _ = ru.apply(in, counts, o)
+					_, _ = ru.apply(d, counts)
 				} else {
-					_ = r.applyRegex(ru, in, counts, o)
+					_ = r.applyRegex(ru, d, counts)
 				}
 			})
 			cells = append(cells, cell{ru.id, ms})
@@ -264,7 +265,7 @@ func TestGithubStatelessRunSkipIsExact(t *testing.T) {
 			b.WriteString(pieces[int(x>>16)%len(pieces)])
 		}
 		s := b.String()
-		got, want := scanGithubStatelessToken.findAll(s), plainScan.findAll(s)
+		got, want := scanGithubStatelessToken.findAll(newDocument(allNeedles(), s)), plainScan.findAll(newDocument(allNeedles(), s))
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Fatalf("case %d: run skip %v, every start %v", i, got, want)
 		}
