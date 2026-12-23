@@ -9,7 +9,7 @@ description = "Redact-v8 clients, socket service and continue-and-report policy"
 requires-python = ">=3.12,<3.15"
 license = "MIT"
 license-files = ["LICENSE", "docs/THIRD-PARTY-NOTICES.md"]
-readme = "README.md"
+readme = "python/README.md"
 dependencies = []
 
 [tool.setuptools]

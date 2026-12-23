@@ -120,8 +120,12 @@ builds both wheel and deterministic `dist/superbiche-private-caviar-0.5.2.tgz`;
 `make test` includes the existing Python/native gates and source Node lifecycle
 and declaration tests. Those source tests are preparation, not installed evidence.
 The package API and event-loop deadline limitation are in `node/README.md`.
-The root README is the wheel's long description: a change to it changes the wheel
-bytes, so the wheel must be qualified again.
+`python/README.md` is the wheel's long description and `node/README.md` ships in
+the npm package: a change to either changes released bytes, so that artifact must
+be qualified again. `docs/THIRD-PARTY-NOTICES.md` and `LICENSE` ship in both. The
+root `README.md` ships in neither. `tests/test_readme.py` runs its examples and
+checks that its install commands name the qualified version and wheel hash, so a
+release updates them together.
 
 The installed artifact route is private Forgejo npm `superbiche-npm` under
 operator ruling a110 (superseding a100). The package name is
