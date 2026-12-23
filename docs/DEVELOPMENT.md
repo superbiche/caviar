@@ -98,11 +98,6 @@ records are streamed with a 16 MiB per-record limit; no expectation is printed.
 The commit gate additionally checks the retained three-minor compatibility
 matrix. Legacy direct-reference scripts refuse non-3.14 interpreters.
 
-The retained compatibility receipts carry predecessor generator SHA256
-`919895a8c1041ce1d1d0195ef7072521a29bbe52e85aa4b742d80ed0cc962dca`
-from measurement before a trailing-newline fix; the regenerated expectation
-streams are byte-identical.
-
 ## Node/TypeScript preparation
 
 The local Node package is aligned at 0.5.2 (worker release 0.5.2) and supports Node >=24 on Linux/x64,
@@ -125,7 +120,8 @@ builds both wheel and deterministic `dist/superbiche-private-caviar-0.5.2.tgz`;
 `make test` includes the existing Python/native gates and source Node lifecycle
 and declaration tests. Those source tests are preparation, not installed evidence.
 The package API and event-loop deadline limitation are in `node/README.md`.
-The root README is unchanged to preserve qualified Python wheel metadata.
+The root README is the wheel's long description: a change to it changes the wheel
+bytes, so the wheel must be qualified again.
 
 The installed artifact route is private Forgejo npm `superbiche-npm` under
 operator ruling a110 (superseding a100). The package name is
@@ -170,7 +166,8 @@ only the worker field binds the manifest/ready identity. Private qualification
 prereleases rc.1/rc.2 remain immutable. The coordinator publishes the frozen
 stable artifact; one exact Safe install with `--ignore-scripts` and full installed
 requalification precedes the normal commit and promotion delta review. Consumers
-adopt only after that review. No public npm action is part of this slice.
+adopt only after that review. The npm package is published to the
+private registry only.
 
 ## Linear time (P4) and the redact-v8 perf tier
 

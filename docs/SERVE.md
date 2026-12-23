@@ -1,15 +1,11 @@
 # Socket service and consumer test harness
 
-Status: 0.4.2 source preparation, not yet reviewed or published. M1 API and M2
-runtime share one immutable candidate; no prerelease wheel or independently
-changing daemon identity. Liaison may develop read-only against named unreleased API/harness files and
-a scratch-built verified worker, each bound by recorded SHA256 hashes, then
-reruns acceptance on the published wheel.
-0.4.2 is M1/M2: serve, both profiles, policy, incident clients and the spool.
-0.4.3 is the separately qualified registry/runner/forwarder and pass-2 helper;
-none is implied as implemented or deployed by this service API.
+Status: released. The service, both profiles, the policy, the incident clients
+and the spool arrived in 0.4.2, a private release, and are public since 0.5.1.
+The API and the runtime share one release identity. A registry, a runner, a
+forwarder and a pass-2 helper are not part of this service API.
 
-The same candidate includes full-1 and fast-1. Select fast explicitly with
+Each release includes full-1 and fast-1. Select fast explicitly with
 `Client.from_socket(path, rule_profile="fast-1")` in Python,
 `Client.fromSocket(path, {ruleProfile: 'fast-1'})` in Node, or
 `egress.NewProfileClient(path, timeout, "fast-1")` in Go. Existing/default
@@ -19,13 +15,12 @@ assignment rule in addition to the vendor-shaped subset; it recognizes specified
 secret-name families, not arbitrary NAME=value. Its assignment behaviour,
 including the v8 retune of path-valued directory/file names, is inherited from full-1. It still omits headers, JSON receivers,
 URLs, PEM and JWT.
-A missing fast hit never establishes full-profile cleanliness. Qualification
-and release remain pending; these are source APIs, not a published promise.
+A missing fast hit never establishes full-profile cleanliness.
 
 ## Deployment owner boundary
 
 Machine-setup installs the verified binary outside any consumer uv environment:
-`%h/.local/lib/caviar/releases/0.4.2/<worker-sha256>/caviar-redact-worker`, with its reviewed
+`%h/.local/lib/caviar/releases/<version>/<worker-sha256>/caviar-redact-worker`, with its reviewed
 manifest. The user service ExecStart runs that absolute versioned path with
 `serve --workers=2 --domain=egress --key-epoch=<non-secret-revision>`.
 Machine-setup owns the actual unit install and credential enrolment. No command
@@ -126,8 +121,8 @@ original object. Configure an explicit metadata Writer and close it; short-lived
 programs using the optional default writer should defer CloseIncidents().
 Supported values are built-in JSON primitives, json.Number, []any and
 map[string]any, not arbitrary structs or MarshalJSON callbacks. Keep input and
-metadata stable until the call returns. This source module is not a new public
-Go tag; the 0.4.2 publication authority is the Forgejo wheel only.
+metadata stable until the call returns. The Go client is in the public
+module `github.com/superbiche/caviar` since v0.5.1.
 
 ## Consumer-facing changes since interface draft 4
 

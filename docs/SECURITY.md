@@ -50,5 +50,5 @@ bugs; suspected vulnerabilities belong in the private reporting channel.
 
 Publication requires installed qualification, independent review and real
 source/artifact scans. GitHub publication additionally requires its push
-protection; a refusal stops publication without waiver. This slice publishes
-only the reviewed exact wheel to Forgejo after coordinator-owned review closure.
+protection; a refusal stops publication without waiver. The private
+registries receive only the exact qualified wheel and npm package.
