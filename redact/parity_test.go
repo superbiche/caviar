@@ -294,7 +294,7 @@ func TestParityBlockedPrefixRunIsLinear(t *testing.T) {
 // an existing marker is missed: the reference keeps the assignment untouched
 // when its prefix overlaps the marker's closing bracket.
 func TestParityFoldedKeywordWindow(t *testing.T) {
-	for _, r := range []*Redactor{New(nil), New([]byte("key-one-key-one-key-one-key-one!"))} {
+	for _, r := range []*Redactor{withoutLateRules(New(nil)), withoutLateRules(New([]byte("key-one-key-one-key-one-key-one!")))} {
 		marker := r.marker("github-token", "FAKEf9marker")
 		for _, kw := range []string{"const", "conſt", "ſet", "set", "export", "Kelvin-free"} {
 			doc := marker + kw + "  DB_SECRET=FAKEf9value0001"

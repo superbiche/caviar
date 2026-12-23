@@ -61,7 +61,7 @@ Removing it can invalidate request-size and memory bounds as well as value
 validation; mutation probes must remain memory-capped and externally reaped.
 
 
-## Socket profile egress-socket-1 (0.4.2, unreleased)
+## Socket profile egress-socket-1
 
 The Unix stream reuses the 8-byte big-endian frame and strict JSON domain.
 All field sets are exact. One connection permits one in-flight operation,
@@ -72,12 +72,12 @@ Identity is `{release,rules,source,corpus}`; `rule_profile` is `{name,digest}`;
 of the canonical ordered descriptor in RULE-PROFILES.json. It includes the
 structured secret-object rule and full core source identity, so a rule/source
 change cannot reuse a profile digest. Key epoch and activation generation are
-excluded. Both full-1 and fast-1 are qualified together in each candidate (0.4.2, 0.5.0, 0.5.1, then 0.5.2);
+excluded. Both full-1 and fast-1 are qualified together in each release;
 publication requires both-profile qualification and independent review closure.
-fast-1 selects the 20 ordered vendor-shaped rules (15 from redact-v7, 5 added
-by redact-v8) plus the existing env-secret-assignment row named in
-RULE-PROFILES.json (21 total). Assignment floors, placeholders, code-reference
-keeps and the v8 path-value exemption match full-1. It never enables generic structural receivers in value mode.
+fast-1 selects the ordered rules that know a credential by its own format, plus
+env-secret-assignment, as RULE-PROFILES.json lists them. Assignment floors,
+placeholders, code-reference keeps, the path-value exemption and the guards match
+full-1. It never enables generic structural receivers in value mode.
 A connection selects one exact profile at init; it cannot change that selection
 mid-connection. Unknown, missing or mismatched profile digests refuse as
 rules_mismatch. Legacy direct APIs retain full-1 defaults.

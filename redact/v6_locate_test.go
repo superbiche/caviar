@@ -18,7 +18,7 @@ func TestV6PrefixDecisions(t *testing.T) {
 		{"first-family", "secret_TOKEN_IDS=", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := assignPrefixFinder(tc.prefix + "Ab3xyz9Q")(0)
+			m := assignPrefixFinder(newDocument(allNeedles(), tc.prefix+"Ab3xyz9Q"))(0)
 			if (m != nil) != tc.accepted {
 				t.Fatal("prefix decision mismatch")
 			}
@@ -34,7 +34,7 @@ func TestV6PrefixDecisions(t *testing.T) {
 		{"--token=", true}, {" --my_token=", true}, {`\n--token=`, true},
 		{"foo--token=", false}, {"---token=", false}, {"262144-token ", false},
 	} {
-		m := cliPrefixFinder(tc.prefix + "Ab3xyz9Q")(0)
+		m := cliPrefixFinder(newDocument(allNeedles(), tc.prefix+"Ab3xyz9Q"))(0)
 		if (m != nil) != tc.accepted {
 			t.Fatal("CLI prefix decision mismatch")
 		}

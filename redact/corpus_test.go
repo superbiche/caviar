@@ -3,10 +3,9 @@
 
 package redact
 
-// Conformance gate of the shared contract redact-v8 (§Fixture, §Procedures
-// P4): the published corpus, vendored hash-pinned under testdata/ (the pin is
-// the sha256 of the DECOMPRESSED bytes, the registry's published value), is
-// the equality oracle between this Go port and the Python reference module.
+// Conformance gate of the rules (docs/RULES.md): the corpus is the equality
+// oracle between this engine and the Python reference. It is a hash-pinned
+// fixture; the pin is the sha256 of the decoded bytes.
 //
 // Every `tier: rules` seed passes in text mode on `input` and, for
 // `structured: true` seeds, in structured mode on the parsed document; a
@@ -14,7 +13,7 @@ package redact
 // `must_remain` substring survives; a `kept` seed passes iff the output is
 // byte-identical (structured: equal after JSON parse); every seed is
 // idempotent; plain and keyed Redactors pass alike; hits = markers added; an
-// `exact` seed (redact-v8) passes iff its span occurs once in the input and is
+// `exact` seed passes iff its span occurs once in the input and is
 // replaced by exactly one marker of the named rule over the whole span, every
 // other byte unchanged, with hits exactly [{rule, 1}].
 // `classifier` and `policy` seeds are reported, not required. `tier: perf`
@@ -42,12 +41,10 @@ import (
 	"time"
 )
 
-// corpusSHA256 pins the decompressed corpus bytes to the registry's published
-// value (redact-v8.md §Fixture; the dated public corpus
-// redact-v8-corpus-public-20261204.jsonl).
-const corpusSHA256 = "d7c15c06d83c1dfddf671b81f8dead14faac7b30fe33e10aed11ab32f6d37533"
+// corpusSHA256 pins the decoded corpus of docs/UPSTREAM.json.
+const corpusSHA256 = "fb8c856a4f643a6238f55762d82ed3ebe4e0cdf55b8755b8561b5e4891f381e0"
 
-const corpusPath = "../tmp/fixtures/redact-v8-corpus.jsonl"
+const corpusPath = "../tmp/fixtures/redact-v10-corpus.jsonl"
 
 type seed struct {
 	ID         string          `json:"id"`
@@ -64,7 +61,7 @@ type seed struct {
 	raw        json.RawMessage // the seed line, for error context
 }
 
-// seedExact is redact-v8's whole-span assertion.
+// seedExact is the whole-span assertion.
 type seedExact struct {
 	Rule string `json:"rule"`
 	Span string `json:"span"`
@@ -130,15 +127,15 @@ func loadCorpus(t *testing.T) []seed {
 	if err := sc.Err(); err != nil {
 		t.Fatalf("scan corpus: %v", err)
 	}
-	// 675 published v8 seeds, including 157 perf seeds.
+	// 1,730 seeds, including 201 perf seeds; the first 675 are those of redact-v8.
 	perf := 0
 	for i := range seeds {
 		if seeds[i].Tier == "perf" {
 			perf++
 		}
 	}
-	if len(seeds) != 675 || perf != 157 {
-		t.Fatalf("corpus has %d seeds (%d perf), want 675 (157 perf)", len(seeds), perf)
+	if len(seeds) != 1730 || perf != 201 {
+		t.Fatalf("corpus has %d seeds (%d perf), want 1730 (201 perf)", len(seeds), perf)
 	}
 	return seeds
 }

@@ -9,21 +9,21 @@ package redact
 // `(?i)` prefix pattern runs the NFA over every byte, two to three times
 // slower than the reference module's `re`. Every row of the table can only
 // match at a position carrying a literal needle (`AKIA`, `sk-`, a family
-// word, `"`, `-`, `:`…), so each pass locates the needles (one monotonic
-// cursor per needle: O(n) per needle per pass) and runs the row's regex
-// ANCHORED at the candidate — or, for a prefix row whose match START
-// precedes the needle (a separator, a key quote), in a window bounded by the
-// pattern's maximal tail from the needle. The regexes stay the specification:
-// the locator scans reproduce exactly the matches re.search / re.sub would
-// find, left to right (contract §Contract, group semantics).
+// word, `"password`, `://`…), so the needle index finds the needles of every
+// row in one pass (needles.go) and a row runs its regex ANCHORED at each of
+// its candidates — or, for a prefix row whose match START precedes the needle
+// (a separator, a key quote), in a window bounded by the pattern's maximal
+// tail from the needle. The regexes stay the specification: the locator scans
+// reproduce exactly the matches re.search / re.sub would find, left to right
+// (contract §Contract, group semantics).
 //
-// Two locator kinds share one cursor structure: the literal kind searches an
-// ASCII-lowered copy with strings.Index; the regex kind (chosen when the
-// document carries a letter Python's `(?i)` folds into the needles' alphabet
-// — U+212A KELVIN SIGN, U+017F LONG S, U+0131 DOTLESS I, U+0130 DOTTED I —
-// or under forceRegexPath) searches with one folded regex per needle. The
-// equivalence of the two kinds is tested on the corpus and on the exotic
-// alphabet (TestLocatorEquivalence).
+// Two locator kinds yield the candidates: the indexed kind walks the row's
+// occurrences; the regex kind (for a text whose positions do not fit the
+// index, and under forceRegexPath) searches with one folded regex per needle
+// and runs the prefix rows' own regex. It is the specification of the first:
+// the equivalence of the two is tested on the corpus and on dense random texts
+// with the letters `(?i)` folds from outside ASCII (TestLocatorEquivalence,
+// TestIndexedRowsMatchTheRegexPath).
 //
 // `\b` is evaluated in code, never by Go's regexp: Go's `\b` is ASCII,
 // Python's is Unicode (`\w` = letters, numbers, `_`), and the two differ in
@@ -35,6 +35,7 @@ package redact
 import (
 	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -101,72 +102,65 @@ func asciiLower(s string) string {
 	return string(b)
 }
 
-// hasExoticFold reports whether s contains a letter the `(?i)` patterns fold
-// into the needles' ASCII alphabet (K→k, ſ→s natively; ı/İ→i through
-// pyFoldI): the literal locator cannot see such a needle, the regex one can.
-func hasExoticFold(s string) bool {
-	return strings.Contains(s, "K") || strings.Contains(s, "ſ") ||
-		strings.Contains(s, "ı") || strings.Contains(s, "İ")
-}
-
-// locator yields the occurrences of a needle set in ascending order. Each
-// needle keeps its own cursor (next occurrence at or after the last query),
-// so a pass over a document costs O(len) per needle however many queries it
-// makes.
+// locator yields the occurrences of a row's needles in ascending order, the
+// longest needle first when two start together.
 type locator struct {
-	n       int
-	search  func(i, from int) (pos, end int) // the next occurrence of needle i at or after from; pos < 0 when none
-	next    []int                            // -2 unknown, -1 none left, else the next occurrence
+	index *needleIndex // indexed kind: at is the current occurrence
+	at    int32
+
+	// regex kind: each needle keeps its own cursor (next occurrence at or after
+	// the last query), so a pass over a document costs O(len) per needle however
+	// many queries it makes.
+	s       string
+	res     []*regexp.Regexp
+	next    []int // -2 unknown, -1 none left, else the next occurrence
 	nextEnd []int
 }
 
-func newLocator(n int, search func(i, from int) (int, int)) *locator {
-	l := &locator{n: n, search: search, next: make([]int, n), nextEnd: make([]int, n)}
+func indexLocator(ix *needleIndex, g needleGroup) locator {
+	return locator{index: ix, at: ix.first[g]}
+}
+
+func regexLocator(s string, res []*regexp.Regexp) locator {
+	l := locator{s: s, res: res, next: make([]int, len(res)), nextEnd: make([]int, len(res))}
 	for i := range l.next {
 		l.next[i] = -2
 	}
 	return l
 }
 
-func literalLocator(hay string, needles []string) *locator {
-	return newLocator(len(needles), func(i, from int) (int, int) {
-		if from > len(hay) {
-			return -1, -1
-		}
-		j := strings.Index(hay[from:], needles[i])
-		if j < 0 {
-			return -1, -1
-		}
-		return from + j, from + j + len(needles[i])
-	})
+// search is the next occurrence of needle i at or after from (regex kind).
+func (l *locator) search(i, from int) {
+	l.next[i] = -1
+	if from > len(l.s) {
+		return
+	}
+	if m := l.res[i].FindStringIndex(l.s[from:]); m != nil {
+		l.next[i], l.nextEnd[i] = from+m[0], from+m[1]
+	}
 }
 
-func regexLocator(s string, res []*regexp.Regexp) *locator {
-	return newLocator(len(res), func(i, from int) (int, int) {
-		if from > len(s) {
-			return -1, -1
-		}
-		m := res[i].FindStringIndex(s[from:])
-		if m == nil {
-			return -1, -1
-		}
-		return from + m[0], from + m[1]
-	})
-}
-
-// find returns the first occurrence at or after from (its start, end and
-// needle index; the longest needle wins a tie), or -1s. Queries must not go
-// backwards.
+// find returns the first occurrence at or after from (its start and end, and
+// the needle for skip), or -1s. Queries must not go backwards.
 func (l *locator) find(from int) (int, int, int) {
+	if l.index != nil {
+		for l.at != noOccurrence && int(l.index.occ[l.at].start) < from {
+			l.at = l.index.occ[l.at].next
+		}
+		if l.at == noOccurrence {
+			return -1, -1, -1
+		}
+		o := l.index.occ[l.at]
+		return int(o.start), int(o.end), 0
+	}
 	best, bestEnd, which := -1, -1, -1
-	for i := 0; i < l.n; i++ {
+	for i := range l.res {
 		if l.next[i] == -1 {
 			continue
 		}
 		if l.next[i] < from {
-			l.next[i], l.nextEnd[i] = l.search(i, from)
+			l.search(i, from)
 			if l.next[i] < 0 {
-				l.next[i] = -1
 				continue
 			}
 		}
@@ -177,31 +171,45 @@ func (l *locator) find(from int) (int, int, int) {
 	return best, bestEnd, which
 }
 
-// skip advances one needle's cursor past its current occurrence, so a query
-// from the same position yields the next needle (another needle may start at
-// the same position).
+// skip drops the occurrence find returned last, so a query from the same
+// position yields the next one (another needle may start at the same
+// position).
 func (l *locator) skip(which int) {
+	if l.index != nil {
+		if l.at != noOccurrence {
+			l.at = l.index.occ[l.at].next
+		}
+		return
+	}
 	if which < 0 || l.next[which] < 0 {
 		return
 	}
-	l.next[which], l.nextEnd[which] = l.search(which, l.next[which]+1)
-	if l.next[which] < 0 {
-		l.next[which] = -1
-	}
+	l.search(which, l.next[which]+1)
 }
 
-// needleRegexes compiles one folded, case-insensitive regex per needle for
-// the regex locator.
-func needleRegexes(needles []string, ci bool) []*regexp.Regexp {
-	res := make([]*regexp.Regexp, len(needles))
-	for i, n := range needles {
-		p := regexp.QuoteMeta(n)
-		if ci {
-			p = pyFoldI(`(?i)` + p)
+// lazyRegexp is a row's regex, compiled the first time a text has a candidate
+// for the row: a process that redacts one small text compiles next to nothing.
+// TestEveryRowCompiles compiles them all.
+type lazyRegexp func() *regexp.Regexp
+
+func lazily(pattern string) lazyRegexp {
+	return sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(pattern) })
+}
+
+// needleRegexes is one folded, case-insensitive regex per needle for the
+// regex locator, compiled the first time a text needs them.
+func needleRegexes(needles []string, ci bool) func() []*regexp.Regexp {
+	return sync.OnceValue(func() []*regexp.Regexp {
+		res := make([]*regexp.Regexp, len(needles))
+		for i, n := range needles {
+			p := regexp.QuoteMeta(n)
+			if ci {
+				p = pyFoldI(`(?i)` + p)
+			}
+			res[i] = regexp.MustCompile(p)
 		}
-		res[i] = regexp.MustCompile(p)
-	}
-	return res
+		return res
+	})
 }
 
 // ------------------------------------------------------------------ candidate rows
@@ -211,10 +219,9 @@ func needleRegexes(needles []string, ci bool) []*regexp.Regexp {
 // at each candidate, then the boundaries are checked in code — exactly
 // re.sub's non-overlapping left-to-right walk under Python's `\b`.
 type candidateScan struct {
-	anchored  *regexp.Regexp // `^(?:` + body + `)`; a trailing-`\b` row wraps its final variable run in group tailGroup
-	needles   []string       // lowercase when ci
-	needleRes []*regexp.Regexp
-	ci        bool
+	anchored  lazyRegexp  // `^(?:` + body + `)`; a trailing-`\b` row wraps its final variable run in group tailGroup
+	group     needleGroup // its needles in the index
+	needleRes func() []*regexp.Regexp
 	wordStart bool // the pattern starts with `\b`
 	wordEnd   bool // the pattern ends with `\b`
 	tailGroup int  // the group of the final variable run (wordEnd rows): candidate ends run from the match end down to that group's start plus tailMin characters
@@ -230,8 +237,8 @@ type candidateScan struct {
 }
 
 type candidateSpec struct {
-	body      string // the row's pattern without its leading/trailing `\b` (flags included)
-	needles   []string
+	body      string   // the row's pattern without its leading/trailing `\b` (flags included)
+	needles   []string // literals every match starts with one of; lowercase when ci
 	ci        bool
 	wordStart bool
 	wordEnd   bool
@@ -249,10 +256,9 @@ func newCandidateScan(sp candidateSpec) *candidateScan {
 		body = pyFoldI(body)
 	}
 	return &candidateScan{
-		anchored:  regexp.MustCompile(`^(?:` + body + `)`),
-		needles:   sp.needles,
+		anchored:  lazily(`^(?:` + body + `)`),
+		group:     addNeedles(sp.needles, sp.ci),
 		needleRes: needleRegexes(sp.needles, sp.ci),
-		ci:        sp.ci,
 		wordStart: sp.wordStart,
 		wordEnd:   sp.wordEnd,
 		tailGroup: sp.tailGroup,
@@ -268,21 +274,22 @@ func newCandidateScan(sp candidateSpec) *candidateScan {
 type candidateScanner struct {
 	spec     *candidateScan
 	s        string
-	loc      *locator
+	loc      locator
 	boundary map[int]int // maximal end -> nearest pyBoundary at or below it (-1 none): a run is walked back once per pass
 }
 
-func (c *candidateScan) scanner(s string) *candidateScanner {
-	sc := &candidateScanner{spec: c, s: s}
-	if forceRegexPath || (c.ci && hasExoticFold(s)) {
-		sc.loc = regexLocator(s, c.needleRes)
-		return sc
+func (c *candidateScan) needles() needleGroup { return c.group }
+
+// absent reports that the row cannot match in d.
+func (c *candidateScan) absent(d *document) bool { return d.lacks(c.group) }
+
+func (c *candidateScan) scanner(d *document) *candidateScanner {
+	sc := &candidateScanner{spec: c, s: d.s}
+	if !d.regex {
+		sc.loc = indexLocator(&d.index, c.group)
+	} else {
+		sc.loc = regexLocator(d.s, c.needleRes())
 	}
-	hay := s
-	if c.ci {
-		hay = asciiLower(s)
-	}
-	sc.loc = literalLocator(hay, c.needles)
 	return sc
 }
 
@@ -305,7 +312,7 @@ func (sc *candidateScanner) next(pos int) (int, int) {
 // try matches the row at candidate c: absolute submatch indices (the end
 // adjusted to the chosen trailing boundary), or nil.
 func (sc *candidateScanner) try(c int) []int {
-	m := matchAt(sc.spec.anchored, sc.s, c)
+	m := matchAt(sc.spec.anchored(), sc.s, c)
 	if m == nil {
 		return nil
 	}
@@ -389,10 +396,8 @@ func (sc *candidateScanner) search(pos int) []int {
 			return m
 		}
 		if sc.spec.failSkipsRun {
-			if run := matchAt(b64URLRun, sc.s, c); run != nil {
-				pos = run[1] // P4: every later start inside the run fails the same way
-				continue
-			}
+			pos = base64URLEnd(sc.s, c) // P4: every later start inside the run fails the same way
+			continue
 		}
 		sc.loc.skip(which)
 	}
@@ -402,8 +407,9 @@ func (sc *candidateScanner) search(pos int) []int {
 func (sc *candidateScanner) skipCandidate(which int) { sc.loc.skip(which) }
 
 // findAll is re.finditer / re.sub's match list over the whole document.
-func (c *candidateScan) findAll(s string) [][]int {
-	sc := c.scanner(s)
+func (c *candidateScan) findAll(d *document) [][]int {
+	s := d.s
+	sc := c.scanner(d)
 	var out [][]int
 	pos := 0
 	for pos <= len(s) {
@@ -432,11 +438,11 @@ func (c *candidateScan) findAll(s string) [][]int {
 // match of the window is the leftmost match of re.search. The prefix regexes
 // carry no `\b`.
 type prefixScan struct {
-	re        *regexp.Regexp // the table's prefix regex (folded)
+	re        lazyRegexp // the table's prefix regex (folded)
 	tail      tail
 	start     windowStart // the earliest position a match through a needle can start
-	needles   []string    // lowercase (every prefix row is `(?i)`)
-	needleRes []*regexp.Regexp
+	group     needleGroup // its needles in the index (every prefix row is `(?i)`)
+	needleRes func() []*regexp.Regexp
 }
 
 // windowStart bounds a window on the left: every match through a needle at f
@@ -444,6 +450,10 @@ type prefixScan struct {
 // it, so the regex never re-reads the text before that run. Memoised per run.
 type windowStart interface {
 	start(s string, f int, memo *tailMemo) int
+	// match is where the prefix regex matches at or after pos through a needle
+	// at f whose tail matched, or -1: the regex's own answer in the window,
+	// read from the run (TestPrefixSearchIsTheRegexSearch compares the two).
+	match(s string, f, pos int, memo *tailMemo) int
 }
 
 // runAround returns the extent [r, e) of the maximal class run containing
@@ -491,6 +501,14 @@ func (jsonKeyStart) start(s string, f int, memo *tailMemo) int {
 	return st
 }
 
+func (k jsonKeyStart) match(s string, f, pos int, memo *tailMemo) int {
+	st := k.start(s, f, memo)
+	if st < pos || s[st] != '"' {
+		return -1
+	}
+	return st
+}
+
 // assignStart: a match starts at the separator before the identifier run,
 // or before an optional keyword (`export`, `const`, …) and the whitespace run
 // that precedes the identifier.
@@ -532,7 +550,7 @@ func (assignStart) start(s string, f int, memo *tailMemo) int {
 		return memo.winStart
 	}
 	r, e := runAround(s, f, assignRunRune)
-	st := runeBefore(s, r) // the separator (or `^`)
+	st, keyword := runeBefore(s, r), -1 // the separator (or `^`)
 	// optional keyword + whitespace run right before the identifier
 	w := r
 	for w > 0 {
@@ -552,13 +570,37 @@ func (assignStart) start(s string, f int, memo *tailMemo) int {
 				k0 -= n
 			}
 			if foldEqualASCII(s[k0:w], kw) {
-				st = runeBefore(s, k0)
+				st, keyword = runeBefore(s, k0), k0
 				break
 			}
 		}
 	}
-	memo.winValid, memo.winRunStart, memo.winRunEnd, memo.winStart = true, r, e, st
+	memo.winValid, memo.winRunStart, memo.winRunEnd, memo.winStart, memo.winKeyword = true, r, e, st, keyword
 	return st
+}
+
+func (a assignStart) match(s string, f, pos int, memo *tailMemo) int {
+	a.start(s, f, memo)
+	if k := memo.winKeyword; k >= pos {
+		if p := separatorStart(s, k, pos); p >= 0 {
+			return p
+		}
+	}
+	return separatorStart(s, max(memo.winRunStart, pos), pos)
+}
+
+// separatorStart is where `(?:^|[^A-Za-z0-9_.-])` starts at or after pos when
+// it ends at i, or -1. A search that resumes right after a separator (pos ==
+// i) starts there.
+func separatorStart(s string, i, pos int) int {
+	if i == 0 {
+		return 0
+	}
+	r, w := utf8.DecodeLastRuneInString(s[:i])
+	if r == '-' || assignRunRune(r) {
+		return -1
+	}
+	return max(i-w, pos)
 }
 
 // runeBefore returns the byte offset of the rune that ends at pos (0 at the
@@ -584,14 +626,24 @@ type tailMemo struct {
 	winValid                  bool
 	winRunStart, winRunEnd    int // the identifier run of the last window-start query
 	winStart                  int
+	winKeyword                int // assignStart: the optional keyword before the run, or -1
 }
 
-// regexTail is an anchored tail pattern (bounded cost per needle).
-type regexTail struct{ re *regexp.Regexp }
+// quoteTail is the JSON key rows' tail: `\\{0,63}"\s*:\s*`, then `{` for an
+// object (bounded cost per needle: the blanks of one key follow one quote).
+type quoteTail struct{ object bool }
 
-func (t regexTail) end(s string, fEnd int, _ *tailMemo) int {
-	if m := matchAt(t.re, s, fEnd); m != nil {
-		return m[1]
+func (t quoteTail) end(s string, fEnd int, _ *tailMemo) int {
+	_, quote, ok := openQuote(s, fEnd)
+	if !ok {
+		return -1
+	}
+	e := colonEnd(s, quote)
+	if e < 0 || !t.object {
+		return e
+	}
+	if e < len(s) && s[e] == '{' {
+		return e + 1
 	}
 	return -1
 }
@@ -600,7 +652,7 @@ func (t regexTail) end(s string, fEnd int, _ *tailMemo) int {
 // identifier run after the family word is measured once per run (every
 // needle inside the same run shares its end and its result), so a long run
 // of family words with no delimiter costs O(n), not O(n²).
-type runTail struct{ after *regexp.Regexp }
+type runTail struct{}
 
 // identRune is `(?i)[A-Za-z0-9_]` under Python's folding: ASCII
 // alphanumerics, `_`, and the four letters the class folds to (ı İ ſ K).
@@ -609,7 +661,7 @@ func identRune(r rune) bool {
 		r == 'ı' || r == 'İ' || r == 'ſ' || r == 'K'
 }
 
-func (t runTail) end(s string, fEnd int, memo *tailMemo) int {
+func (runTail) end(s string, fEnd int, memo *tailMemo) int {
 	if memo.valid && fEnd >= memo.runFrom && fEnd <= memo.runEnd {
 		return memo.runLimit
 	}
@@ -622,25 +674,22 @@ func (t runTail) end(s string, fEnd int, memo *tailMemo) int {
 		e += w
 	}
 	limit := -1
-	if m := matchAt(t.after, s, e); m != nil {
-		limit = m[1]
+	if op := blankEnd(s, e); op < len(s) && (s[op] == '=' || s[op] == ':') {
+		limit = blankEnd(s, op+1)
 	}
-	*memo = tailMemo{valid: true, runFrom: fEnd, runEnd: e, runLimit: limit}
+	memo.valid, memo.runFrom, memo.runEnd, memo.runLimit = true, fEnd, e, limit
+	memo.winValid = false
 	return limit
 }
 
-func newPrefixScan(pattern string, t tail, st windowStart, needles ...string) *prefixScan {
-	return &prefixScan{re: regexp.MustCompile(pyFoldI(pattern)), tail: t, start: st, needles: needles, needleRes: needleRegexes(needles, true)}
-}
-
-func newRegexTail(pattern string) tail {
-	return regexTail{regexp.MustCompile(`^(?i)(?:` + pyFoldI(pattern) + `)`)}
+func newPrefixScan(pattern string, t tail, st windowStart, lits ...string) *prefixScan {
+	return &prefixScan{re: lazily(pyFoldI(pattern)), tail: t, start: st, group: addNeedles(lits, true), needleRes: needleRegexes(lits, true)}
 }
 
 type prefixScanner struct {
 	spec *prefixScan
 	s    string
-	loc  *locator
+	loc  locator
 	memo tailMemo
 	// The last failed window: a later window inside it cannot match either
 	// (every needle of one identifier run shares the run's window, so the
@@ -648,13 +697,18 @@ type prefixScanner struct {
 	failedFrom, failedLimit int
 }
 
-func (p *prefixScan) scanner(s string) *prefixScanner {
-	sc := &prefixScanner{spec: p, s: s, failedFrom: -1, failedLimit: -1}
-	if forceRegexPath || hasExoticFold(s) {
-		sc.loc = regexLocator(s, p.needleRes)
-		return sc
+func (p *prefixScan) needles() needleGroup { return p.group }
+
+// absent reports that the row cannot match in d.
+func (p *prefixScan) absent(d *document) bool { return d.lacks(p.group) }
+
+func (p *prefixScan) scanner(d *document) *prefixScanner {
+	sc := &prefixScanner{spec: p, s: d.s, failedFrom: -1, failedLimit: -1}
+	if !d.regex {
+		sc.loc = indexLocator(&d.index, p.group)
+	} else {
+		sc.loc = regexLocator(d.s, p.needleRes())
 	}
-	sc.loc = literalLocator(asciiLower(s), p.needles)
 	return sc
 }
 
@@ -663,21 +717,22 @@ func (p *prefixScan) scanner(s string) *prefixScanner {
 // needle (a match through an earlier needle lay inside an earlier window and
 // was not found), so the leftmost match of the first non-empty window is the
 // leftmost match overall. Windows of successive runs are disjoint up to the
-// bounded keyword prefix: the pass is linear.
-func (sc *prefixScanner) search(pos int) []int {
+// bounded keyword prefix: the pass is linear. Over the index, the match is
+// read from the run; without it the regex itself runs in the window.
+func (sc *prefixScanner) search(pos int) (int, int, bool) {
 	for {
 		f, fEnd, which := sc.loc.find(pos)
 		if f < 0 {
-			return nil
+			return 0, 0, false
 		}
 		if limit := sc.spec.tail.end(sc.s, fEnd, &sc.memo); limit >= 0 {
-			from := sc.spec.start.start(sc.s, f, &sc.memo)
-			if from < pos {
-				from = pos
-			}
-			if !(sc.failedFrom >= 0 && from >= sc.failedFrom && limit <= sc.failedLimit) {
-				if m := findFromWindow(sc.spec.re, sc.s, from, limit); m != nil {
-					return m
+			if sc.loc.index != nil {
+				if st := sc.spec.start.match(sc.s, f, pos, &sc.memo); st >= 0 {
+					return st, limit, true
+				}
+			} else if from := max(pos, sc.spec.start.start(sc.s, f, &sc.memo)); !(sc.failedFrom >= 0 && from >= sc.failedFrom && limit <= sc.failedLimit) {
+				if m := findFromWindow(sc.spec.re(), sc.s, from, limit); m != nil {
+					return m[0], m[1], true
 				}
 				sc.failedFrom, sc.failedLimit = from, limit
 			}
@@ -708,17 +763,19 @@ var (
 	assignRefLed      = regexp.MustCompile(`^(?:[A-Za-z_$][A-Za-z0-9_$]*\()*(?:os|process|settings|config|conf|cfg|env|ENV|environ|getenv|import\.meta|app|current_app|self|this|Deno|Bun|System|Environment)(?:\??\.[A-Za-z_$][A-Za-z0-9_$]*|[(\[<])[^` + wsChars + `'"\\]*$`)
 	headerProse       = regexp.MustCompile(`^[A-Za-z]+(?:-[A-Za-z]+)*[,.;:!?]?(?:[ \t]+[A-Za-z]+(?:-[A-Za-z]+)*[,.;:!?]?){2,}[ \t]*$`)
 	cliHead           = regexp.MustCompile(`^--?(?:[A-Za-z0-9]+[_-])*$`)
-	cliNames          = newCandidateScan(candidateSpec{body: `(?i)(?:password|passwd|token|api[_-]?key|secret|access[_-]?key)(?:=|[ \t]+)`, needles: []string{"password", "passwd", "token", "api", "secret", "access"}, ci: true})
+	cliNames          = newCandidateScan(candidateSpec{body: `(?i)(?:password|passwd|token|api[_-]?key|secret|access[_-]?key)(?:=|[ \t]+)`, needles: []string{"password", "passwd", "token", "api_key", "api-key", "apikey", "secret", "access_key", "access-key", "accesskey"}, ci: true})
 )
 
-func assignPrefixFinder(s string) func(int) []int {
-	scanner := scanAssignPrefix.scanner(s)
+func assignPrefixFinder(d *document) func(int) []int {
+	s := d.s
+	scanner := scanAssignPrefix.scanner(d)
 	return func(pos int) []int {
 		for {
-			m := scanner.search(pos)
-			if m == nil {
+			m0, m1, ok := scanner.search(pos)
+			if !ok {
 				return nil
 			}
+			m := [2]int{m0, m1}
 			// Walk back from the delimiter to the key. Accepted/rejected runs
 			// are disjoint because the next search starts after this prefix.
 			e := m[1]
@@ -914,8 +971,9 @@ func cliGlue(c byte) bool {
 	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-'
 }
 
-func cliPrefixFinder(s string) func(int) []int {
-	names := cliNames.scanner(s)
+func cliPrefixFinder(d *document) func(int) []int {
+	s := d.s
+	names := cliNames.scanner(d)
 	lo := 0
 	return func(pos int) []int {
 		lo = max(lo, pos)

@@ -30,7 +30,10 @@ func (r *Redactor) recorder() *Redactor {
 	copy := *r
 	copy.observations = &observations{pending: make(map[span]string), applied: make(map[findingKey]int)}
 	// Bound receiver closures to this operation, not to the shared source Redactor.
-	copy.table = copy.profileRules()
+	copy.table = copy.rules()
+	if copy.fast {
+		copy.table = copy.fastRules()
+	}
 	return &copy
 }
 
@@ -71,12 +74,12 @@ func (r *Redactor) appliedMarker(ruleID, value string) string {
 	return markerDigest(ruleID, digest)
 }
 
-func (r *Redactor) applySpans(s string, spans []span, o *owned) (string, map[string]int) {
+func (r *Redactor) applySpans(d *document, spans []span, o *owned) (string, map[string]int) {
 	var onApplied func(span)
 	if r.observations != nil {
 		onApplied = func(sp span) { r.record(sp.rule, r.observations.pending[sp]) }
 	}
-	out, counts := applySpansObserved(s, spans, o, onApplied)
+	out, counts := applySpansObserved(d.s, keepSecrets(d, spans), o, onApplied)
 	if r.observations != nil {
 		clear(r.observations.pending)
 	}

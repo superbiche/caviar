@@ -193,11 +193,22 @@ func (c *Client) exchange(conn *net.UnixConn, value map[string]any, cap uint64) 
 	}
 	return wire.ReadFrame(conn, cap)
 }
+
+// expired reports that the time of a call is over. Whatever waits with the
+// deadline of ctx, a dial or a connection, can time out an instant before ctx
+// says so.
+func expired(ctx context.Context) bool {
+	cutoff, ok := ctx.Deadline()
+	return ctx.Err() != nil || ok && !time.Now().Before(cutoff)
+}
 func (c *Client) connect(ctx context.Context) (*net.UnixConn, error) {
 	if e := endpoint(c.path); e != nil {
 		return nil, e
 	}
 	raw, e := (&net.Dialer{}).DialContext(ctx, "unix", c.path)
+	if e != nil && expired(ctx) {
+		return nil, failure("deadline")
+	}
 	if e != nil {
 		return nil, failure("unavailable")
 	}
@@ -234,10 +245,7 @@ func (c *Client) request(ctx context.Context, mode string, value any) (result Re
 		ctx, healthCancel = context.WithTimeout(ctx, 3*time.Second)
 		defer healthCancel()
 	}
-	if ctx.Err() != nil {
-		return result, failure("deadline")
-	}
-	if cutoff, ok := ctx.Deadline(); ok && !time.Now().Before(cutoff) {
+	if expired(ctx) {
 		return result, failure("deadline")
 	}
 	if mode == "text" {
@@ -278,7 +286,7 @@ func (c *Client) request(ctx context.Context, mode string, value any) (result Re
 			c.state.Unlock()
 			if closed {
 				err = failure("closed")
-			} else if ctx.Err() != nil {
+			} else if expired(ctx) {
 				err = failure("deadline")
 			} else {
 				var ce *Error
@@ -380,7 +388,7 @@ func (c *Client) request(ctx context.Context, mode string, value any) (result Re
 		if closed {
 			return result, failure("closed")
 		}
-		if ctx.Err() != nil {
+		if expired(ctx) {
 			return result, failure("deadline")
 		}
 		return result, nil
@@ -448,10 +456,7 @@ func (c *Client) request(ctx context.Context, mode string, value any) (result Re
 	if e != nil || reported+result.FindingsOmitted != total {
 		return result, failure("protocol")
 	}
-	if ctx.Err() != nil {
-		return result, failure("deadline")
-	}
-	if cutoff, ok := ctx.Deadline(); ok && !time.Now().Before(cutoff) {
+	if expired(ctx) {
 		return result, failure("deadline")
 	}
 	c.state.Lock()
@@ -480,7 +485,7 @@ func (c *Client) Health(ctx context.Context) (Identity, error) {
 	return r.Identity, e
 }
 func snapshotValue(value any, depth int, budget *int, ctx context.Context) (any, error) {
-	if ctx.Err() != nil {
+	if expired(ctx) {
 		return nil, failure("deadline")
 	}
 	*budget++

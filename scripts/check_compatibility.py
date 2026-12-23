@@ -2,11 +2,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Michel Tomas
 """Require complete, artifact-bound installed qualification for all three minors."""
-from binding_artifacts import FILES
+from binding_artifacts import FILES, ROWS, verify_rows
 import hashlib
 import json
 from pathlib import Path
-import statistics
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,18 +50,13 @@ def verify():
                 corpus_oracles.add(oracle['sha256'])
                 assert oracle['kind'] == 'corpus' and oracle['records'] == pins['corpus_counts']['parity_cases']
                 assert evidence['cases'] == pins['corpus_counts']['parity_cases'] and not evidence['mismatches']
-                rows = evidence['p4_rows']
-                assert evidence['samples_per_row'] == 30 and evidence['warmups'] == 1
-                assert len(rows) == pins['corpus_counts']['p4_rows'] and not evidence['p4_over_budget']
-                assert len({(r['id'], r['mode'], r['keyed']) for r in rows}) == len(rows)
-                assert all(len(r['samples_ms']) == 30 and r['median_ms'] == statistics.median(r['samples_ms'])
-                           and 0 <= r['median_ms'] <= r['max_ms'] and r['ratio'] == r['median_ms'] / r['max_ms'] for r in rows)
+                verify_rows(evidence, pins['corpus_counts']['p4_rows'])
             else:
                 diff_oracles.add(oracle['sha256'])
                 input_streams.add(evidence['input_sha256'])
                 assert oracle['kind'] == 'differential' and oracle['records'] == 40000 and oracle['seed'] == 0xCA6106
                 assert evidence['seed'] == 0xCA6106 and evidence['cases'] == 10000 and evidence['comparisons'] == 40000
-                assert not evidence['differences']
+                assert evidence['clients'] == list(ROWS) and not evidence['differences']
         assert files['lifecycle']['exit'] == 0 and files['ready_identity_mutant']['exit'] != 0
     assert len(corpus_oracles) == len(diff_oracles) == len(input_streams) == 1
     wheel = ROOT / ('dist/caviar_redact-' + release + '-py3-none-linux_x86_64.whl')

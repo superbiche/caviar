@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.6.0
+
+- Rule table redact-v10, a rule identity change: consumers re-pin and requalify.
+  The version after redact-v8 is v10 because the name redact-v9 already belongs to
+  another contract. [docs/RULES.md](docs/RULES.md) is now the public specification
+  of the rules. `full-1` goes from 33 to 148 rules and `fast-1` from 21 to 125.
+  - Both profiles mask more than 100 further token formats: cloud, AI, source
+    control, chat, payment, mail, monitoring and database vendors, and webhook
+    URLs. Formats and tests come from the documentation of the vendors and from
+    MIT sources, with their notices in `docs/THIRD-PARTY-NOTICES.md`.
+  - `full-1` also masks PGP, SSH2 and PuTTY private keys, private JWKs and
+    password hashes; the short password flags of about 40 commands (`curl -u`,
+    `redis-cli -a`, `sshpass -p`), also when the shell glues a quoted password to
+    the flag or to the user (`mysql -p'…'`, `curl -u me:'…'`); telling names that
+    v8 did not know (`DB_PASS`, `passphrase`, `MASTER_KEY`, `mot de passe`,
+    `Passwort`) in assignments, PHP and Ruby arrays, XML, tables, name/value pairs
+    and sentences; a token used as the user of a URL, as in a Sentry DSN.
+  - `full-1` and `fast-1` leave more ordinary text readable. A name that says
+    that its value is no credential now keeps it: pagination cursors
+    (`nextPageToken`), CSRF tokens, idempotency tokens that are UUIDs, names of
+    variables and headers. So do the messages of validation errors.
+  - Both profiles leave a signed S3 or Google Cloud Storage link whole when it
+    says that it stops working within the hour (`X-Amz-Expires` or
+    `X-Goog-Expires` from 1 to 3600), so that an agent can open it. Every other
+    signed link is masked as before.
+  - On 761 synthetic texts that the rules were not tuned on, `full-1` masks 477 of
+    521 secrets (339 in 0.5.2) and damages 18 of 240 ordinary texts (23).
+- Speed: the engine looks for the literals of all rules in one pass and runs a
+  rule only where one of its literals is. On 125 MB of real command output,
+  `full-1` is 7 times faster than in 0.5.2 and `fast-1` 4 times, with more rules.
+- New Python client `InProcessClient`: the engine as a shared library in the
+  calling process, for 5 µs a call on 1 KB of text, where a worker takes 100 µs.
+  It has no deadline and does not work in the child of a `fork`:
+  [python/README.md](python/README.md#in-process-client) compares the two clients.
+  The wheel goes from one binary to two and its manifest gains a `library` entry.
+- Fix: the Go egress client could report `unavailable` or `worker_failure` for a
+  call whose own deadline had passed, when the timeout of the connection expired
+  just before the timer of its context. It now always reports `deadline`.
+- Fix: a second pass over an already redacted `sshpass -p` command could change
+  the output again.
+- The build uses Go 1.26.12.
+
 ## 0.5.2
 
 - License: Caviar is now MIT. Releases up to 0.5.1 stay under AGPL-3.0-only.

@@ -88,16 +88,22 @@ def _domain(value, cap=REQUEST_CAP, deadline=None):
             raise CaviarError("request_too_large")
 
 
-def _encode(value, deadline=None):
-    """Encode a bounded init or an envelope around a domain-validated payload."""
+def _json(value, deadline=None, *, sort_keys=False):
+    """Bounded JSON bytes of a domain-validated payload or of its envelope."""
     if deadline is not None:
         _remaining(deadline)
-    data = json.dumps(value, ensure_ascii=False, allow_nan=False,
+    data = json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=sort_keys,
                       separators=(",", ":")).encode("utf-8", "strict")
     if deadline is not None:
         _remaining(deadline)
     if len(data) > REQUEST_CAP:
         raise CaviarError("request_too_large")
+    return data
+
+
+def _encode(value, deadline=None):
+    """Frame a bounded init or an envelope around a domain-validated payload."""
+    data = _json(value, deadline)
     return struct.pack(">Q", len(data)) + data
 
 
@@ -155,6 +161,65 @@ def _manifest_identity(manifest):
     return identity
 
 
+def _artifact_directory():
+    return Path(__file__).resolve().parent / "_bin"
+
+
+def _read_manifest(directory):
+    """The packaged manifest and its identity, checked against this package."""
+    path = directory / "manifest.json"
+    if path.is_symlink() or path.stat().st_size > 16384:
+        raise CaviarError("artifact")
+    manifest = _decode(path.read_bytes())
+    identity = _manifest_identity(manifest)
+    if manifest.get("target") != "linux/amd64" or manifest.get("goamd64") != "v1":
+        raise CaviarError("artifact")
+    return manifest, identity
+
+
+def _check_file(path, record, deadline=None):
+    """Refuse a packaged binary whose size or SHA-256 the manifest does not state."""
+    if path.is_symlink() or not path.is_file():
+        raise CaviarError("artifact")
+    size = path.stat().st_size
+    if not 0 < size <= 32 << 20 or size != record.get("size"):
+        raise CaviarError("artifact")
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(65536):
+            if deadline is not None:
+                _remaining(deadline)
+            digest.update(chunk)
+    if digest.hexdigest() != record.get("sha256"):
+        raise CaviarError("artifact")
+
+
+def _check_key(key, allow_plain):
+    if key is None:
+        if allow_plain is not True:
+            raise CaviarError("key_required")
+    elif type(key) is not bytes or not 16 <= len(key) <= 65536:
+        raise CaviarError("invalid_key")
+
+
+def _check_target():
+    if platform.system() != "Linux" or platform.machine() != "x86_64":
+        raise CaviarError("unsupported_target")
+
+
+def _check_hits(hits):
+    if type(hits) is not list:
+        raise CaviarError("protocol")
+    seen = set()
+    for hit in hits:
+        if (type(hit) is not dict or set(hit) != {"rule", "count"}
+                or type(hit["rule"]) is not str or not hit["rule"]
+                or type(hit["count"]) is not int or hit["count"] <= 0
+                or hit["rule"] in seen):
+            raise CaviarError("protocol")
+        seen.add(hit["rule"])
+
+
 class Client:
     """One persistent worker per trust domain. A busy call fails immediately.
 
@@ -170,11 +235,7 @@ class Client:
         return SocketClient(path, timeout=timeout, rule_profile=rule_profile)
 
     def __init__(self, key, *, timeout=5.0, allow_plain=False):
-        if key is None:
-            if allow_plain is not True:
-                raise CaviarError("key_required")
-        elif type(key) is not bytes or not 16 <= len(key) <= 65536:
-            raise CaviarError("invalid_key")
+        _check_key(key, allow_plain)
         if type(timeout) not in (int, float) or not math.isfinite(timeout) or not 0 < timeout <= 60:
             raise CaviarError("invalid_timeout")
         self._owner_pid = os.getpid()
@@ -218,37 +279,18 @@ class Client:
         self._seq = 0
 
     def _artifact_dir(self):
-        return Path(__file__).resolve().parent / "_bin"
+        return _artifact_directory()
 
     def _start(self, deadline):
         if self._closed:
             raise CaviarError("closed")
-        if platform.system() != "Linux" or platform.machine() != "x86_64":
-            raise CaviarError("unsupported_target")
+        _check_target()
         key = self._key
         directory = self._artifact_dir()
         try:
-            manifest_path = directory / "manifest.json"
-            if manifest_path.stat().st_size > 16384:
-                raise CaviarError("artifact")
-            manifest = _decode(manifest_path.read_bytes())
-            identity = _manifest_identity(manifest)
-            if (manifest.get("target") != "linux/amd64"
-                    or manifest.get("goamd64") != "v1"):
-                raise CaviarError("artifact")
+            manifest, identity = _read_manifest(directory)
             executable = directory / "caviar-redact-worker"
-            if executable.is_symlink() or not executable.is_file():
-                raise CaviarError("artifact")
-            size = executable.stat().st_size
-            if not 0 < size <= 32 << 20 or size != manifest.get("size"):
-                raise CaviarError("artifact")
-            digest = hashlib.sha256()
-            with executable.open("rb") as stream:
-                while chunk := stream.read(65536):
-                    _remaining(deadline)
-                    digest.update(chunk)
-            if digest.hexdigest() != manifest.get("sha256"):
-                raise CaviarError("artifact")
+            _check_file(executable, manifest, deadline)
             _remaining(deadline)
             proc = subprocess.Popen([str(executable)], stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -350,16 +392,7 @@ class Client:
             result, hits = reply["result"], reply["hits"]
             if mode == "text" and type(result) is not str:
                 raise CaviarError("protocol")
-            if type(hits) is not list:
-                raise CaviarError("protocol")
-            seen = set()
-            for hit in hits:
-                if (type(hit) is not dict or set(hit) != {"rule", "count"}
-                        or type(hit["rule"]) is not str or not hit["rule"]
-                        or type(hit["count"]) is not int or hit["count"] <= 0
-                        or hit["rule"] in seen):
-                    raise CaviarError("protocol")
-                seen.add(hit["rule"])
+            _check_hits(hits)
             _remaining(deadline)
             if self._closed:
                 raise CaviarError("closed")

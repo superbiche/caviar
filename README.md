@@ -29,7 +29,7 @@ configuration files, diffs, JSON payloads, transcripts.
 ### Go
 
 ```sh
-go get github.com/superbiche/caviar@v0.5.2
+go get github.com/superbiche/caviar@v0.6.0
 ```
 
 ```go
@@ -70,12 +70,12 @@ value looks like.
 ### Python
 
 The wheel is attached to the
-[GitHub release](https://github.com/superbiche/caviar/releases/tag/v0.5.2). It
-supports CPython 3.12 to 3.14 on Linux x86-64, has no Python dependency and
-bundles the Go engine as a static worker process.
+[GitHub release](https://github.com/superbiche/caviar/releases/tag/v0.6.0). It
+supports CPython 3.12 to 3.14 on Linux x86-64 and has no Python dependency. It
+bundles the Go engine twice: as a static worker process and as a shared library.
 
 ```sh
-pip install "https://github.com/superbiche/caviar/releases/download/v0.5.2/caviar_redact-0.5.2-py3-none-linux_x86_64.whl#sha256=50c42565f2ecc0d13d428d261728b1094be76735bba1552f1a02e9ccad01f14e"
+pip install "https://github.com/superbiche/caviar/releases/download/v0.6.0/caviar_redact-0.6.0-py3-none-linux_x86_64.whl#sha256=b4dec784702dd9ea339fdc331d2698df9c603935c61f15f917b64904aed6eab7"
 ```
 
 ```python
@@ -105,6 +105,27 @@ DB_HOST=db.internal
 workers for concurrent callers. The key travels to the worker over a private
 pipe, never through its arguments or environment.
 
+When each call must cost microseconds, load the engine in your own process:
+
+```python
+from caviar_redact import InProcessClient
+
+key = b"demo only: use 32 random bytes"
+
+with InProcessClient(key) as client:
+    clean, hits = client.string("DB_PASSWORD=correct-horse-battery")
+print(clean)
+```
+
+```text
+DB_PASSWORD=[REDACTED:env-secret-assignment:adcfd44b]
+```
+
+It gives the same results, and several threads can call it at the same time. You
+give up three things: the deadline of a call, the separate process that holds the
+key, and use after a `fork`. It needs glibc 2.34 or later. The
+[Python guide](python/README.md#in-process-client) compares the two.
+
 ### Node
 
 The Node and TypeScript client lives in [`node/`](node/README.md). It is not on
@@ -119,25 +140,32 @@ systemd socket service that owns the key, so that the clients never hold it. See
 
 ## What it detects
 
-The current rule table is `redact-v8`. The default profile, `full-1`, applies 33
-rules in a fixed order.
+The current rule table is `redact-v10`. The default profile, `full-1`, applies
+148 rules in a fixed order. [docs/RULES.md](docs/RULES.md) states every one of
+them.
 
 | Kind | What it covers |
 |---|---|
-| Tokens with a recognizable shape | AWS access key IDs, OpenAI and Anthropic keys, GitHub, GitLab, Slack, Google API, Gemini, Stripe, Hugging Face, npm, PyPI, Tailscale, age, Grafana and Cloudflare tokens, plus two in-house formats |
-| Keys and signed tokens | PEM private key blocks, JWTs |
+| Tokens with a recognizable shape | More than 120 formats: cloud, AI, source control, chat, payment, mail, monitoring and database vendors, webhook URLs, password hashes |
+| Keys and signed tokens | PEM, PGP, SSH2 and PuTTY private keys, JWTs, private JWKs |
 | Assignments | A name that contains `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `API_KEY`, `PRIVATE_KEY`, `ACCESS_KEY` or `CREDENTIAL`, in any case, in env, shell, YAML or INI style |
+| Other telling names | `DB_PASS`, `passphrase`, `MASTER_KEY`, `mot de passe`… in assignments, PHP and Ruby arrays, XML, tables, name/value pairs and sentences |
 | JSON | Values under secret-named keys, also inside escaped JSON, objects and schema defaults |
 | HTTP | `Authorization`, `Cookie`, `X-Api-Key` and similar headers, bearer tokens, signatures and keys in URL parameters |
-| URLs | The password in `scheme://user:password@host` |
-| Command lines | `--password`, `--token` and similar flags, `mysql -p…` |
+| URLs | The password in `scheme://user:password@host`, a token used as the user |
+| Command lines | `--password`, `--token` and similar flags, and the short flags of about 40 commands: `curl -u`, `mysql -p…`, `redis-cli -a`, `sshpass -p` |
 
-A smaller profile, `fast-1`, keeps the 20 token shapes and the assignment rule.
+A smaller profile, `fast-1`, keeps the token shapes and the assignment rule.
 
-Some values are left readable on purpose: references such as `${DB_PASSWORD}`,
-`$(…)`, `{{ … }}` or `op://…`, placeholders such as `changeme`, code such as
-`token = get_token(user)`, and assignment, header, flag and JSON values shorter
-than 8 characters.
+Some values are left readable on purpose:
+
+- references such as `${DB_PASSWORD}`, `$(…)`, `{{ … }}` or `op://…`,
+  placeholders such as `changeme`, and code such as `token = get_token(user)`;
+- values whose name says that they are no credential: the cursor of a list
+  (`nextPageToken`), a CSRF token, the text of a validation error;
+- a signed S3 or Google Cloud Storage link that says that it stops working within
+  the hour;
+- assignment, header, flag and JSON values shorter than 8 characters.
 
 ## What it does not detect
 
@@ -145,9 +173,8 @@ Caviar follows rules. It cannot promise that every secret is found, and a clean
 result is not proof that a text holds none. Known gaps:
 
 - A bare random string with no known shape and no telling name around it.
-- Names outside the list above. `MASTER_KEY=…`, `AUTH_SALT=…`,
-  `SENTRY_DSN=https://key@host/…` and PHP arrays (`'password' => '…'`) pass
-  through today.
+- A short or simple password under a name that is only a hint, and names in
+  languages other than English, French and German.
 - A credential split by a line break: the part after the break, and often both
   parts, stay readable.
 - Encoded secrets, for example a token inside a base64 blob, unless a name or a
@@ -179,20 +206,30 @@ in your own code.
 ## How it is tested
 
 Each release is qualified as an installed package, not from the source tree. The
-retained receipts for 0.5.2 are in [`docs/`](docs/):
+retained receipts for 0.6.0 are in [`docs/`](docs/):
 
 | Check | Result |
 |---|---|
-| Conformance corpus against an independent Python reference | 1,494 of 1,494 comparisons identical, on each of CPython 3.12, 3.13, 3.14 and Node 26 |
+| Conformance corpus against an independent Python reference | 3,874 of 3,874 comparisons identical, on each of CPython 3.12, 3.13, 3.14 and Node 26 |
 | Randomized differential campaign against the same reference | 40,000 comparisons per runtime, no difference |
-| Worst-case inputs of up to 320 KB, built to trigger slow scans | 354 of 354 measurements per runtime within their limit; the slowest median is 287 ms, for a 500 ms limit |
+| Worst-case inputs of up to 320 KB, built to trigger slow scans | 442 of 442 measurements per runtime within their limit; the slowest median is 254 ms, for a 500 ms limit |
 
 Every rule must run in time linear in the size of the input, and a test fails if
 one does not. The timings come from a machine under load and describe hostile
-inputs, not typical ones.
+inputs, not typical ones: on real command output, the median text of `full-1`
+takes 6 µs.
 
-These numbers show that the engine applies its rules exactly. They do not measure
-how many real-world secrets the rules catch.
+The numbers of the table show that the engine applies its rules exactly. To
+measure what the rules catch, another model wrote 761 texts without seeing this
+repository, and nobody read them while the rules were written:
+
+| Profile | Texts with a secret where it is masked | Ordinary texts that lose something |
+|---|---|---|
+| `full-1` | 477 of 521 (92 %) | 18 of 240 |
+| `fast-1` | 315 of 521 (60 %) | 14 of 240 |
+
+With 0.5.2, `full-1` masked 339 of the 521 and damaged 23 of the 240. The set
+is synthetic and holds more rare formats than your logs do.
 
 ## Identity and pinning
 
@@ -207,7 +244,7 @@ print(expected_identity()["release"], expected_identity()["rules"])
 ```
 
 ```text
-0.5.2 redact-v8
+0.6.0 redact-v10
 ```
 
 If you pin this identity in your own configuration, pin it again at **every**
@@ -219,6 +256,7 @@ before you upgrade.
 ## Documentation
 
 - [Changelog](CHANGELOG.md)
+- [The rules, one by one](docs/RULES.md)
 - [Security model and vulnerability reports](docs/SECURITY.md)
 - [Socket service](docs/SERVE.md) and [incidents](docs/INCIDENTS.md)
 - [Worker protocol](docs/PROTOCOL.md)

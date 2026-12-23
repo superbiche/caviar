@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Michel Tomas
 """Compare one installed interpreter to the streamed canonical 3.14 oracle."""
-from binding_artifacts import FILES
+from binding_artifacts import FILES, ROWS, open_clients, over_budget, worst_ratio, write_receipt
 import argparse
 import hashlib
 import importlib.metadata
@@ -15,7 +15,7 @@ import sys
 import time
 import tomllib
 from canonical_results import digest
-from caviar_redact import Client, CaviarError
+from caviar_redact import CaviarError
 from caviar_redact.client import _manifest_identity
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,8 +49,8 @@ def run(args):
               'wheel_sha256': digest(wheel), 'reference_sha256': pins['reference_sha256'],
               'oracle': meta, 'python': platform.python_version(), 'platform': platform.platform(),
               'binding_path': str(package.relative_to(ROOT)), 'samples_per_row': 30, 'warmups': 1,
-              'cases': 0, 'mismatches': [], 'p4_rows': [], 'load_before': list(os.getloadavg())}
-    clients = {False: Client(None, allow_plain=True), True: Client(bytes(range(32)))}
+              'cases': 0, 'mismatches': [], **{rows: [] for rows in ROWS.values()}, 'load_before': list(os.getloadavg())}
+    clients = {False: open_clients(None), True: open_clients(bytes(range(32)))}
     labels = set()
     input_hash = hashlib.sha256()
     comparisons = 0
@@ -71,44 +71,45 @@ def run(args):
                     input_hash.update(json.dumps([row['id'], row['data'], tree], ensure_ascii=True,
                                                 separators=(',', ':')).encode() + b'\n')
                 expected = row['error'] or (row['expected'][0], row['expected'][1])
-                call = clients[row['keyed']].string if row['mode'] == 'text' else clients[row['keyed']].value
-                def invoke():
-                    try:
-                        return call(row['data'])
-                    except CaviarError as exc:
-                        return exc.code
-                actual = invoke()
                 comparisons += 1
-                if actual != expected:
-                    result['mismatches'].append(label)
-                    raise RuntimeError('installed oracle mismatch; values withheld')
-                if kind == 'corpus' and row['perf']:
-                    assert invoke() == expected, 'warmup mismatch'
-                    durations = []
-                    for _ in range(30):
-                        start = time.perf_counter_ns()
-                        actual = invoke()
-                        durations.append((time.perf_counter_ns() - start) / 1e6)
-                        assert actual == expected, 'timed mismatch'
-                    median = statistics.median(durations)
-                    result['p4_rows'].append(dict(label, bytes=row['bytes'], max_ms=row['max_ms'],
-                        samples_ms=durations, median_ms=median, ratio=median / row['max_ms']))
+                for name, client in clients[row['keyed']].items():
+                    call = client.string if row['mode'] == 'text' else client.value
+                    def invoke():
+                        try:
+                            return call(row['data'])
+                        except CaviarError as exc:
+                            return exc.code
+                    if invoke() != expected:
+                        result['mismatches'].append(dict(label, client=name))
+                        raise RuntimeError('installed oracle mismatch; values withheld')
+                    if kind == 'corpus' and row['perf']:
+                        assert invoke() == expected, 'warmup mismatch'
+                        durations = []
+                        for _ in range(30):
+                            start = time.perf_counter_ns()
+                            actual = invoke()
+                            durations.append((time.perf_counter_ns() - start) / 1e6)
+                            assert actual == expected, 'timed mismatch'
+                        median = statistics.median(durations)
+                        result[ROWS[name]].append(dict(label, bytes=row['bytes'], max_ms=row['max_ms'],
+                            samples_ms=durations, median_ms=median, ratio=median / row['max_ms']))
     finally:
-        for client in clients.values():
-            client.close()
+        for pair in clients.values():
+            for client in pair.values():
+                client.close()
         result['load_after'] = list(os.getloadavg())
         result['cases'] = comparisons if kind == 'corpus' else comparisons // 4
-        result['worst_ratio'] = max((r['ratio'] for r in result['p4_rows']), default=None)
-        result['p4_over_budget'] = [{k: r[k] for k in ('id', 'mode', 'keyed', 'ratio')}
-                                   for r in result['p4_rows'] if r['ratio'] > 1]
+        result['worst_ratio'] = worst_ratio(result)
+        result['p4_over_budget'] = over_budget(result)
         if kind == 'differential':
-            result.update(seed=0xCA6106, comparisons=comparisons, differences=result['mismatches'],
+            result.update(seed=0xCA6106, comparisons=comparisons, clients=list(ROWS), differences=result['mismatches'],
                           input_sha256=input_hash.hexdigest(), text_cap=65536, tree_depth_cap=32)
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(result, indent=2) + '\n')
+        write_receipt(args.output, result)
     assert comparisons == meta['records'] and not result['mismatches']
     if kind == 'corpus':
-        assert len(result['p4_rows']) == pins['corpus_counts']['p4_rows'] and not result['p4_over_budget']
+        assert all(len(result[rows]) == pins['corpus_counts']['p4_rows'] for rows in ROWS.values())
+        assert not result['p4_over_budget']
     print(json.dumps({'kind': kind, 'python': result['python'], 'comparisons': comparisons,
                       'mismatches': len(result['mismatches']), 'worst_ratio': result['worst_ratio']}))
 

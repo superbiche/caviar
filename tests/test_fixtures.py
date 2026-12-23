@@ -77,8 +77,8 @@ class PreparedFixtureReuseTests(unittest.TestCase):
         (self.root / 'docs').mkdir()
         (self.root / 'fixtures').mkdir()
         (self.root / 'docs/UPSTREAM.json').write_text(json.dumps({
-            'corpus_sha256': f.digest(self.raw), 'reference_sha256': f.digest(self.raw)}))
-        for name in ('redact-v8.corpus', 'redact-v8.reference', 'profile-uri'):
+            'rules': 'redact-v10', 'corpus_sha256': f.digest(self.raw), 'reference_sha256': f.digest(self.raw)}))
+        for name in ('redact-v10.corpus', 'redact-v10.reference', 'profile-uri'):
             (self.root / f'fixtures/{name}.b85').write_bytes(self.encoded)
             (self.root / f'fixtures/{name}.manifest.json').write_text(json.dumps(self.metadata))
         with mock.patch.object(prepare, 'ROOT', self.root):
@@ -97,13 +97,13 @@ class PreparedFixtureReuseTests(unittest.TestCase):
         from scripts import prepare
         (self.root / 'docs').mkdir()
         (self.root / 'fixtures').mkdir()
-        (self.root / 'docs/UPSTREAM.json').write_text(json.dumps({'corpus_sha256': f.digest(self.raw), 'reference_sha256': f.digest(self.raw)}))
+        (self.root / 'docs/UPSTREAM.json').write_text(json.dumps({'rules': 'redact-v10', 'corpus_sha256': f.digest(self.raw), 'reference_sha256': f.digest(self.raw)}))
         for name in ('corpus', 'reference'):
-            (self.root / f'fixtures/redact-v8.{name}.b85').write_bytes(self.encoded)
-            (self.root / f'fixtures/redact-v8.{name}.manifest.json').write_text(json.dumps(self.metadata))
+            (self.root / f'fixtures/redact-v10.{name}.b85').write_bytes(self.encoded)
+            (self.root / f'fixtures/redact-v10.{name}.manifest.json').write_text(json.dumps(self.metadata))
         outside = self.root / 'other'
         outside.mkdir()
-        (outside / 'redact-v8-corpus.jsonl').write_bytes(self.raw)
+        (outside / 'redact-v10-corpus.jsonl').write_bytes(self.raw)
         (self.root / 'tmp').mkdir()
         (self.root / 'tmp/fixtures').symlink_to(outside, target_is_directory=True)
         with mock.patch.object(prepare, 'ROOT', self.root), self.assertRaisesRegex(ValueError, 'symlink'):

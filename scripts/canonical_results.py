@@ -22,7 +22,7 @@ def write_results(output, kind):
         raise ValueError('canonical oracle requires CPython 3.14')
     prepare()
     pins = json.loads((ROOT / 'docs/UPSTREAM.json').read_text())
-    reference = ROOT / 'tmp/fixtures/redact-v8-reference.py'
+    reference = ROOT / pins['reference_fixture']
     corpus = ROOT / pins['corpus_fixture']
     assert hashlib.sha256(reference.read_bytes()).hexdigest() == pins['reference_sha256']
     raw = corpus.read_bytes()

@@ -60,6 +60,66 @@ func ready(c *net.UnixConn) error {
 	}
 	return wire.WriteFrame(c, map[string]any{"kind": "ready", "profile": profile, "connection": req["connection"], "generation": "0123456789abcdef0123456789abcdef", "identity": object(ExpectedIdentity()), "rule_profile": object(selectedProfile()), "key_scope": map[string]any{"domain": "scratch", "epoch": "test"}}, 16384)
 }
+
+// lateContext has a deadline and never says that it passed, as a real context
+// does for an instant.
+type lateContext struct {
+	context.Context
+	cutoff time.Time
+}
+
+func (c lateContext) Deadline() (time.Time, bool) { return c.cutoff, true }
+
+// TestConnectionTimeoutIsADeadline: the connection has the deadline of the
+// context and can report it first.
+func TestConnectionTimeoutIsADeadline(t *testing.T) {
+	for _, initialized := range []bool{false, true} {
+		path := peer(t, func(c *net.UnixConn) {
+			if initialized && ready(c) != nil {
+				return
+			}
+			_, _ = c.Read(make([]byte, requestCap)) // the request
+			_, _ = c.Read(make([]byte, 1))          // until the client leaves
+		})
+		c, e := NewClient(path, 5*time.Second)
+		if e != nil {
+			t.Fatal(e)
+		}
+		_, e = c.String(lateContext{context.Background(), time.Now().Add(100 * time.Millisecond)}, "ordinary")
+		var ce *Error
+		if !errors.As(e, &ce) || ce.Code != "deadline" {
+			t.Errorf("initialized %v: %v, want deadline", initialized, e)
+		}
+		_ = c.Close()
+	}
+}
+
+// TestExpiredCallIsADeadline: a call that expires before it has a connection
+// is not an unavailable service.
+func TestExpiredCallIsADeadline(t *testing.T) {
+	path := peer(t, func(c *net.UnixConn) { _ = ready(c) })
+	c, e := NewClient(path, 5*time.Second)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c.Close()
+	big := make([]any, 200_000)
+	for i := range big {
+		big[i] = "a"
+	}
+	late := func(d time.Duration) context.Context {
+		return lateContext{context.Background(), time.Now().Add(d)}
+	}
+	_, snapshot := c.Value(late(time.Millisecond), big)
+	_, dial := c.connect(late(-time.Second))
+	_, start := c.Health(late(-time.Second))
+	for name, e := range map[string]error{"snapshot": snapshot, "dial": dial, "start": start} {
+		var ce *Error
+		if !errors.As(e, &ce) || ce.Code != "deadline" {
+			t.Errorf("%s: %v, want deadline", name, e)
+		}
+	}
+}
 func TestSocketSnapshotAndNoReplay(t *testing.T) {
 	path := peer(t, func(c *net.UnixConn) {
 		if ready(c) != nil {

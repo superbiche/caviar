@@ -2,15 +2,34 @@
 # Copyright (C) 2026 Michel Tomas
 
 """Source-tree identity agrees with Git, including modes and directory order."""
+import json
 from pathlib import Path
 import subprocess
 import os
+from types import SimpleNamespace
 from unittest import mock
 import shutil
 import tempfile
 import unittest
 
+from scripts.fast_profile_oracle import check_fast_rows
 from scripts.provenance import source_tree, verify
+
+
+class FastProfileTests(unittest.TestCase):
+    def test_rows_that_are_not_those_of_the_reference_are_refused(self):
+        root = Path(__file__).resolve().parents[1]
+        profiles = json.loads((root / "docs/RULE-PROFILES.json").read_text())["profiles"]
+        rows = profiles["fast-1"]["ordered_rules"]
+        reference = SimpleNamespace(FAST_1_RULES=tuple(rows))
+        check_fast_rows(reference, profiles)
+        for other in ([], rows[:-1], rows[::-1], profiles["full-1"]["ordered_rules"]):
+            changed = dict(profiles, **{"fast-1": dict(profiles["fast-1"], ordered_rules=other)})
+            with self.assertRaisesRegex(ValueError, "differ on fast-1"):
+                check_fast_rows(reference, changed)
+        profiles["fast-1"]["ordered_rules"] = rows[::-1]
+        with self.assertRaisesRegex(ValueError, "not an ordered subset"):
+            check_fast_rows(SimpleNamespace(FAST_1_RULES=rows[::-1]), profiles)
 
 
 class ProvenanceTests(unittest.TestCase):

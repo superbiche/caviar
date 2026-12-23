@@ -55,8 +55,12 @@ class ReadmeTests(unittest.TestCase):
         self.assertEqual(len(set(re.findall(r"\[REDACTED:env-secret-assignment:[0-9a-f]{8}\]", README))), 1)
 
     def test_local_links_resolve(self):
-        for target in re.findall(r"\]\((?!https?:|#)([^)#]+)\)", README):
-            self.assertTrue((ROOT / target).exists(), target)
+        pages = [ROOT / "README.md", ROOT / "CHANGELOG.md", ROOT / "python/README.md", ROOT / "node/README.md",
+                 *sorted((ROOT / "docs").glob("*.md"))]
+        for page in pages:
+            prose = re.sub(r"```.*?```|`[^`\n]*`", "", page.read_text(), flags=re.DOTALL)
+            for target in re.findall(r"\]\((?!https?:|#)([^)#]+)(?:#[^)]*)?\)", prose):
+                self.assertTrue((page.parent / target).exists(), f"{page.relative_to(ROOT)}: {target}")
 
 
 if __name__ == "__main__":

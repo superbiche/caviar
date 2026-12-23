@@ -9,30 +9,38 @@ under ignored `tmp/`:
 python3 scripts/prepare.py
 ```
 
-This materializes the 675-seed published redact-v8 public corpus (`redact-v8-corpus-public-20261204.jsonl`), its public Python reference (the oracle, hash-pinned; no overlay since 0.5.1), and the
-supplementary profile URI witness from its own hash-pinned encoded fixture. An
+This materializes the redact-v10 corpus (1,730 seeds), its Python reference (the
+oracle) and the supplementary profile URI witness, each from its own hash-pinned
+encoded fixture. An
 existing altered output, invalid hash, gzip header fields, extra member,
 noncanonical encoding, excessive size, traversal or symlink refuses. Never
 commit plaintext or print fixture values.
 
 Native gates use the complete corpus, including every perf seed (median of 30
-calls after warmup). Installed qualification covers 1,494 comparisons in
-plain/keyed text/structured modes and 354 full-route P4 rows. The deterministic
+calls after warmup). Installed qualification covers 3,874 comparisons in
+plain/keyed text/structured modes and 442 full-route P4 rows. The deterministic
 differential campaign uses seed `0xCA6106`, 10,000 cases and 40,000 comparisons.
+In Python, each comparison and each P4 row runs through both clients, the worker
+client and the in-process client.
 
-The offline build requires the exact installed Go 1.26.11-X:nodwarf5 Linux/amd64
-compiler and setuptools 80.10.2. Install tools only through your package policy
-at exact versions. The project never fetches build dependencies itself.
+The offline build requires the exact installed Go 1.26.12-X:nodwarf5 Linux/amd64
+compiler, setuptools 80.10.2, and gcc to link the shared library. Install tools
+only through your package policy at exact versions. The project never fetches build
+dependencies itself.
 
 ```sh
 python3 scripts/build.py
 ```
 
-The resulting platform wheel includes the static worker and its identity
-manifest. A second isolated build must produce identical wheel bytes. Full
+The resulting platform wheel includes the static worker, the shared library
+`libcaviar-redact.so` (Go `c-shared`, built from `cmd/redact-library`) and the
+identity manifest of both. A second isolated build must produce identical wheel
+bytes. The library also depends on the C compiler and the C library of the build
+machine: the manifest states the linker, and another machine can produce other
+bytes from the same source. Full
 binding qualification runs against an installed wheel, never a source-tree
 client import. Its evidence is bound to the exact client, manifest, worker,
-corpus and oracle. Installation is a separate authorized package operation.
+library, corpus and oracle. Installation is a separate authorized package operation.
 
 Before any commit, bootstrap repository-local hooks:
 
@@ -53,7 +61,7 @@ vulnerability reporting channel must be enabled before a public push or tag.
 
 ## Python compatibility qualification
 
-Build with the qualified CPython 3.14 backend. The 0.5.2 wheel supports
+Build with the qualified CPython 3.14 backend. The 0.6.0 wheel supports
 CPython 3.12, 3.13 and 3.14 on Linux/amd64. `make build` performs the offline
 build. `make test` prepares the pinned fixtures, verifies provenance, runs
 `go test` and `go vet`, and runs unittest discovery using `PYTHON` and the
@@ -69,9 +77,8 @@ runs `scripts/qualify_compat.py` against its installed wheel and these same
 expectations. No reference is imported into the target interpreter; oracle
 preparation and parsing stay outside full-route P4 timings.
 
-Each minor needs its own lifecycle, 1,494 parity, 354 P4 and 40,000 differential
-comparison receipts. Do not lower Requires-Python on the existing 0.3.0 wheel
-or advertise a target that failed qualification. Publication needs independent
+Each minor needs its own lifecycle, 3,874 parity, 442 P4 and 40,000 differential
+comparison receipts. Do not advertise a target that failed qualification. Publication needs independent
 review and its own approval; consumer adoption remains separately owned.
 
 Canonical preparation (CPython 3.14 only):
@@ -84,12 +91,12 @@ python3.14 scripts/canonical_results.py --kind differential --output tmp/oracle/
 The files use exclusive creation. Preserve their `.meta.json` files and exact
 hashes; a partial run must be removed deliberately before a new preparation.
 For each minor, select the installed wheel through `PYTHONPATH` and run both
-campaigns. For example, with the installed target `compat-040`:
+campaigns. For example, with the installed target `compat-060`:
 
 ```sh
-PYTHONPATH=tmp/delivery-work/installed/compat-040 python3.12 scripts/qualify_compat.py \
+PYTHONPATH=tmp/delivery-work/installed/compat-060 python3.12 scripts/qualify_compat.py \
   --oracle tmp/oracle/corpus.jsonl --output tmp/qualification-3.12.json
-PYTHONPATH=tmp/delivery-work/installed/compat-040 python3.12 scripts/qualify_compat.py \
+PYTHONPATH=tmp/delivery-work/installed/compat-060 python3.12 scripts/qualify_compat.py \
   --oracle tmp/oracle/differential.jsonl --output tmp/differential-3.12.json
 ```
 
@@ -100,7 +107,7 @@ matrix. Legacy direct-reference scripts refuse non-3.14 interpreters.
 
 ## Node/TypeScript preparation
 
-The local Node package is aligned at 0.5.2 (worker release 0.5.2) and supports Node >=24 on Linux/x64,
+The local Node package is aligned at 0.6.0 (worker release 0.6.0) and supports Node >=24 on Linux/x64,
 qualified on installed Node 26.13.1. The build uses Node's built-in TypeScript
 type erasure, requires no fetched build tool or runtime dependency, and copies
 worker/manifest bytes from the exact Python wheel. Type declarations are checked
@@ -116,7 +123,7 @@ in the shell. Install both with `mise install`, through Safe.
 
 `make build-python` builds the wheel without requiring Node; `make build-node`
 builds the Node artifact from an existing exact wheel. Aggregate `make build`
-builds both wheel and deterministic `dist/superbiche-private-caviar-0.5.2.tgz`;
+builds both wheel and deterministic `dist/superbiche-private-caviar-0.6.0.tgz`;
 `make test` includes the existing Python/native gates and source Node lifecycle
 and declaration tests. Those source tests are preparation, not installed evidence.
 The package API and event-loop deadline limitation are in `node/README.md`.
@@ -147,7 +154,7 @@ node scripts/qualify_node.mjs "$PWD/tmp/delivery-work/installed/node/node_module
 ```
 
 The drivers stream expectations and never print payload values. Corpus runs
-1,494 comparisons and every one of 354 P4 rows, one warmup then median of 30
+3,874 comparisons and every one of 442 P4 rows, one warmup then median of 30
 full-route calls. Differential runs 10,000 deterministic cases / 40,000
 comparisons. Run `python3 scripts/finalize_node.py` to bind `docs/node-results.json` to the
 exact rebuilt tarball/member hashes, both campaign result hashes and installed
@@ -165,7 +172,7 @@ Go binaries or probes that spawn the worker. Normal host exit cleanup, stopped
 worker deadlines, parallel progress and /proc executable leak checks are part
 of the lifecycle suite. Public publication and consumer adoption remain separate.
 
-The npm package version 0.5.2 equals `workerRelease` 0.5.2:
+The npm package version 0.6.0 equals `workerRelease` 0.6.0:
 only the worker field binds the manifest/ready identity. Private qualification
 prereleases rc.1/rc.2 remain immutable. The coordinator publishes the frozen
 stable artifact; one exact Safe install with `--ignore-scripts` and full installed
@@ -173,29 +180,49 @@ requalification precedes the normal commit and promotion delta review. Consumers
 adopt only after that review. The npm package is published to the
 private registry only.
 
-## Linear time (P4) and the redact-v8 perf tier
+## Linear time (P4)
 
-Every row and locator scan must take time linear in the input (redact-v8 P4
-statement 2). `redact/linear_test.go` runs adversarial runs of every row's
-candidate prefix and near miss at 40 KB and 300 KB in both profiles and fails
-on a 300 KB call over 2 s or on superlinear growth;
+Every row, every guard and the pass that locates the literals must take time
+linear in the input. `redact/linear_test.go` and `redact/late_linear_test.go` run
+adversarial runs of every row's candidate prefix and near miss at 40 KB and
+300 KB in both profiles. They fail on a 300 KB call over 2 s and on superlinear
+growth. A case over its bound is measured again alone, because these tests share
+the machine with others.
 `CAVIAR_LINEAR_REPORT=1 go test ./redact -run TestLinearAdversarialRuns -v`
 prints the growth table and `CAVIAR_LINEAR_REPORT=2` the costliest row per
 case. A row whose regex is matched anchored at each candidate must not let a
 failed start re-read the run a later start reads: `github-stateless-token`
-skips the failed start's base64url run (`failSkipsRun`), as `jwt` does. The
-published reference applies the same row from its `\bghs_` locator.
+skips the failed start's base64url run (`failSkipsRun`), as `jwt` does.
 
-## Contract inputs
+The perf tier of the corpus states the same condition for the clients: each seed
+has a bound in milliseconds for the whole call.
 
-Since 0.5.1 the inputs are the published redact-v8 public pair (`~/.agents`
-commit `2c7445f`): corpus `d7c15c06…` (675 seeds, 157 perf, 27 `exact`
-whole-span seeds) and reference `1e001e82…`, encoded under `fixtures/` and
-pinned in `docs/UPSTREAM.json`. The packaged identity's `corpus` is the v8
-public corpus. The v7 public pair and the 0.5.0 v8 overlay
-(`scripts/redact_v8_oracle.py`) are retired; nothing reads them. The Go corpus
-gate enforces the `exact` assertion. A later contract version changes the
-same places together: the encoded fixtures and manifests, `docs/UPSTREAM.json`
-(`corpus_sha256`, `reference_sha256`, `corpus_fixture`, `corpus_counts`,
-`public_inputs`, `contract_commit`, `spec_sha256`), `egress/identity.go`,
-`redact/corpus_test.go` (pin and counts) and every installed receipt.
+## Change the rules
+
+[RULES.md](RULES.md) is the specification. The repository holds four statements of
+the rules, which must agree:
+
+| Statement | Where | Written from |
+| --- | --- | --- |
+| Specification | `docs/RULES.md` | The decision to change a rule |
+| Engine | `redact/` | The specification |
+| Python reference, the oracle | `fixtures/redact-v10.reference.*` | The specification alone, by an author who does not read the engine |
+| Corpus | `fixtures/redact-v10.corpus.*` | The specification; expected outputs checked against both |
+
+A difference between the engine and the reference is a question about the
+specification: answer it there first, then correct the side that was wrong.
+
+`TestTheRulesDocument` compares the tables of `RULES.md` to the engine;
+`CAVIAR_WRITE_RULES=1 go test ./redact -run TestTheRulesDocument` writes them.
+
+After a change, put the plaintext corpus and reference under `tmp/` and run:
+
+```sh
+python3 scripts/pin.py --corpus tmp/redact-v10-corpus.jsonl --reference tmp/redact-v10-reference.py
+```
+
+It encodes the fixtures and writes every pin: `docs/UPSTREAM.json`,
+`docs/RULE-PROFILES.json` and `egress/identity.go`. The source pin is the git tree
+of `redact/`, its tests included, so a change to any file there changes the
+identity of the worker and of the library, and needs a new build and a new
+qualification. A released rules version never changes: new rules take a new name.

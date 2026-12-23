@@ -3,30 +3,35 @@
   "module": "github.com/superbiche/caviar",
   "source_kind": "git-tree",
   "source_path": "redact",
-  "source": "01734564f15d10c3b43aab2596060347bb84f201",
+  "source": "8c249e7f5b4051b6b7897c23dc4c661b1179f388",
   "runtime_files": {
-    "findings.go": "4400b464da8d31b8344e1c75564d42cf77d23299f531c9c8e6f7458603420f59",
-    "locate.go": "3b9b0b38c8a8ebd6d9d97a21e590626162349a8a639a7401158c10feeb58b2d6",
-    "profiles.go": "22b3129defa9897eb32c07f530941483b6e12aecb95581418c8863d3952eb56c",
+    "findings.go": "122ac170f78e63cd8ca00cde209be547fd15322f276560504b045a488123bd75",
+    "guards.go": "22a0516874c74713986ada5685a3b995b8fb68c140e6d39d8c3d74d2e3a877a0",
+    "lex.go": "7cae1eb62ed8ae357ba22d0e8b02595e7b0c85826956a4ff08db4527a79a35d2",
+    "links.go": "05b8a3bc1448a15148f003c0c9a72f21ed82ffeab0b7364f48c9be980f419f41",
+    "locate.go": "2aa3c150417b85a443c8f21261f090dce098204c98b4719ecadcf2eabdd45a4b",
+    "named.go": "1e224235b632372d4227f2c154804018cd16c134089681a099b72576f77711e5",
+    "needles.go": "fd01611c8a3ed3053b985a9c24ded2765461e14e63e307660a0805e837fa30d9",
+    "profiles.go": "7fe3b765d95a79e6c62e3c9180a47fe48a5f184ff087fcc8117fc22bc8a8566d",
     "pyword_table.go": "fd7753ca0d80a78007b07e09768ee4cbe2959276f88dd3a7364b63454f734348",
-    "redact.go": "597021a6be44b2a9fed1c62ad8c09980cc241ece0305af84f64025b87c38ec48"
+    "redact.go": "dcea5b3198fbb4ec33e1fbaefd7fe87259b2f8a95682fa875b2def1639737a4f",
+    "shapes.go": "145d9f539b492a6cb9f6896015cd773a869740e0642dd4b306a2515eca99ca6c"
   },
   "license_sha256": "2a547f806470e5a0918f41007f92448546e6bcde550d9fc2fd552cc7ef6203d6",
-  "rules": "redact-v8",
-  "spec_sha256": "cfecda0c51463d9a2b542cba405afbba64bf3a1bff6a0d15982f03e31957ab3e",
-  "reference_sha256": "1e001e827cc764bd5c8eea60babd0de07de2ec47ab7132e4b3374d99a8e53e4b",
-  "corpus_sha256": "d7c15c06d83c1dfddf671b81f8dead14faac7b30fe33e10aed11ab32f6d37533",
-  "corpus_fixture": "tmp/fixtures/redact-v8-corpus.jsonl",
-  "corpus_format": "jsonl",
+  "rules": "redact-v10",
+  "spec": "docs/RULES.md",
+  "spec_sha256": "8d604b5da8b93e71bb024fc50422e527d8946af730c194fbea65d798589ba781",
+  "reference_sha256": "1a77220d86146bc94ac4ccda3927f47d3c40e63dab24d594c8845a6b4966ad8f",
+  "reference_fixture": "tmp/fixtures/redact-v10-reference.py",
+  "corpus_sha256": "fb8c856a4f643a6238f55762d82ed3ebe4e0cdf55b8755b8561b5e4891f381e0",
+  "corpus_fixture": "tmp/fixtures/redact-v10-corpus.jsonl",
   "corpus_counts": {
-    "seeds": 675,
-    "parity_cases": 1494,
-    "p4_rows": 354
+    "seeds": 1730,
+    "parity_cases": 3874,
+    "p4_rows": 442
   },
-  "contract_commit": "2c7445fe5e1515dc3cfeb8c6d5b47b0828cb5089",
-  "ancestor_core_tree": "a4cfcc0f95a8fe10fc85e3eb9c69b432418acc21",
   "public_inputs": {
-    "corpus": "redact-v8-corpus-public-20261204.jsonl",
-    "reference": "redact-v8-reference-public-20261204.py"
+    "corpus": "fixtures/redact-v10.corpus.b85",
+    "reference": "fixtures/redact-v10.reference.b85"
   }
 }

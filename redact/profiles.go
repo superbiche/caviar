@@ -7,48 +7,39 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
 // ErrProfile refuses unknown profiles rather than silently changing coverage.
 var ErrProfile = errors.New("redact: unknown rule profile")
 
-// fastRules retains vendor-shaped rows and the existing assignment row from full-1.
-// Generic structural receivers, headers, URLs, PEM and JWT remain omitted.
-var fastRules = [...]string{
-	"aws-access-key", "openai-key", "github-token", "github-fine-grained-pat",
-	"gitlab-token", "liaison-letterbox-token", "slack-token", "google-api-key",
-	"stripe-key", "huggingface-token", "npm-token", "pypi-token", "tailscale-key",
-	"age-secret-key", "grafana-token", "env-secret-assignment",
-	"github-stateless-token", "gitlab-job-token", "cloudflare-token", "gemini-auth-key",
-	"antiphon-capability-token",
+// structuralRules are the rows that find a credential by the text around it: a
+// header, a URL, a JSON key, a command, a name. Profile fast-1 leaves them out
+// and keeps every row that knows a credential by its own format, plus the
+// assignments (`API_TOKEN=…`).
+var structuralRules = map[string]bool{
+	"pem-block": true, "pem-base64": true, "jwt": true, "jwk-private": true,
+	"signed-url-param": true, "bearer-header": true, "header-credential": true, "bare-bearer-token": true, "basic-auth": true,
+	"json-secret-field": true, "json-schema-default": true, "url-credentials": true,
+	"cli-flag-secret": true, "mysql-p-flag": true, "sql-password": true, "login-call": true, "piped-password": true,
+	"cookie-flag": true, "netrc-password": true, "pgpass-password": true, "openssl-pass": true,
+	"named-secret": true,
 }
 
-// NewProfile explicitly selects coverage. New and legacy APIs remain full-1.
+// NewProfile selects coverage explicitly. New is full-1.
 func NewProfile(key []byte, name string) (*Redactor, error) {
 	if name != "full-1" && name != "fast-1" {
 		return nil, ErrProfile
 	}
 	r := New(key)
-	r.fast = name == "fast-1"
-	r.table = r.profileRules()
+	if name == "fast-1" {
+		r.fast, r.table, r.needles = true, r.fastRules(), fastNeedles()
+	}
 	return r, nil
 }
 
-func (r *Redactor) profileRules() []rule {
-	all := r.rules()
-	if !r.fast {
-		return all
-	}
-	selected := make([]rule, 0, len(fastRules))
-	for _, rule := range all {
-		for _, name := range fastRules {
-			if rule.id == name {
-				selected = append(selected, rule)
-				break
-			}
-		}
-	}
-	return selected
+func (r *Redactor) fastRules() []rule {
+	return slices.DeleteFunc(r.rules(), func(ru rule) bool { return structuralRules[ru.id] })
 }
 
 // ProfileDescriptor returns a fresh descriptor bound to the entire core source.
@@ -58,7 +49,7 @@ func ProfileDescriptor(name, source string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, 36)
+	names := make([]string, 0, len(r.table)+1)
 	for _, rule := range r.table {
 		names = append(names, rule.id)
 		if rule.id == "json-schema-default" {

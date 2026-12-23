@@ -13,8 +13,9 @@ constructors select full-1. Profiles are immutable per connection; incident
 metadata carries the actual selected name and digest. fast-1 retains the existing
 assignment rule in addition to the vendor-shaped subset; it recognizes specified
 secret-name families, not arbitrary NAME=value. Its assignment behaviour,
-including the v8 retune of path-valued directory/file names, is inherited from full-1. It still omits headers, JSON receivers,
-URLs, PEM and JWT.
+including the readable path under a directory or file name, is inherited from
+full-1. It still omits headers, JSON receivers, command flags, URL passwords,
+PEM and JWT.
 A missing fast hit never establishes full-profile cleanliness.
 
 ## Deployment owner boundary

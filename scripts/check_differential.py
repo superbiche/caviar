@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Michel Tomas
 
 """Bind the complete differential campaign to the candidate payload."""
-from binding_artifacts import FILES
+from binding_artifacts import FILES, ROWS
 import hashlib
 import json
 from pathlib import Path
@@ -14,6 +14,7 @@ evidence = json.loads((ROOT / "docs/differential-results.json").read_text())
 pins = json.loads((ROOT / "docs/UPSTREAM.json").read_text())
 version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
 assert evidence["seed"] == 0xCA6106 and evidence["cases"] == 10000 and evidence["comparisons"] == 40000
+assert evidence["clients"] == list(ROWS), "a client was not compared"
 assert not evidence["differences"] and evidence["reference_sha256"] == pins["reference_sha256"]
 assert evidence["identity"] == {"protocol": 1, "release": version, "rules": pins["rules"], "source": pins["source"], "corpus": pins["corpus_sha256"]}
 assert Path(evidence["binding_path"]).parts[:3] == ("tmp", "delivery-work", "installed") and not Path(evidence["binding_path"]).is_absolute() and ".." not in Path(evidence["binding_path"]).parts

@@ -103,13 +103,15 @@ for name in snapshot:
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(candidate / name, target)
 # Scan the added binary/manifest artifact members with the same detector/flags.
-node_artifact = WORK / "scan-node-artifact"
-if node_artifact.exists():
-    shutil.rmtree(node_artifact)
-shutil.copytree(candidate / "node/_bin", node_artifact)
+# The wheel's directory holds the worker, its manifest and the library.
+artifacts = [WORK / "scan-node-artifact", WORK / "scan-wheel-artifact"]
+for source, target in zip(("node/_bin", "python/caviar_redact/_bin"), artifacts):
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(candidate / source, target)
 with (WORK / "hook-secrets.jsonl").open("w") as out, (WORK / "hook-secrets.stderr").open("w") as err:
     scan = subprocess.run(["trufflehog", "filesystem", "--no-update", "--no-verification", "--fail",
-                           "--fail-on-scan-errors", "--json", str(scan_tree), str(node_artifact)], stdout=out, stderr=err, env=env)
+                           "--fail-on-scan-errors", "--json", str(scan_tree), *map(str, artifacts)], stdout=out, stderr=err, env=env)
 if scan.returncode:
     raise SystemExit("Secret scan failed; contents withheld")
 receipts["secret_scan"] = "PASS"

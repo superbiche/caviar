@@ -54,7 +54,7 @@ func TestOnlyAppliedSpansBecomeFindings(t *testing.T) {
 	r := New(findingKeyForTest()).recorder()
 	first := r.captureSpan(0, 10, "test-first", syntheticValue(1))
 	overlap := r.captureSpan(2, 5, "test-overlap", syntheticValue(2))
-	_, counts := r.applySpans(strings.Repeat("a", 12), []span{first, overlap}, noOwned)
+	_, counts := r.applySpans(&document{s: strings.Repeat("a", 12)}, []span{first, overlap}, noOwned)
 	got, n := r.findings()
 	if counts["test-first"] != 1 || counts["test-overlap"] != 0 || len(got) != 1 || got[0].Rule != "test-first" || n != 0 {
 		t.Fatal("discarded candidate escaped")

@@ -15,6 +15,14 @@ credential; clients have no key. Never pass keys via argv/environment or print
 credential files. Display markers retain eight hex characters; inventory matching
 uses the full `hmac-sha256:v1:` fingerprint on actually applied redactions.
 
+The in-process Python client keeps the key and the text in the memory of the
+calling process and runs the engine there: a crash of the engine ends that
+process. It checks the SHA-256 of the library against the packaged manifest
+before it loads it, then the identity that the library states. As for the worker,
+this finds a damaged or mixed installation. It is no protection from someone who
+can write to the installed package. A panic of the engine is a `core_failure`
+without a stack trace, and the failed call gives no partial result.
+
 Socket access is same-UID and filesystem-private, not isolation from a malicious
 same-UID process. Such a process may impersonate a service, read user memory or
 use it as an HMAC oracle. Profile/source/corpus/release checks prevent accidental

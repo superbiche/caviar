@@ -3,4 +3,4 @@
 package egress
 
 // Bound to the same release/source pins as the packaged worker.
-var packagedIdentity = Identity{"0.5.2", "redact-v8", "01734564f15d10c3b43aab2596060347bb84f201", "d7c15c06d83c1dfddf671b81f8dead14faac7b30fe33e10aed11ab32f6d37533"}
+var packagedIdentity = Identity{"0.6.0", "redact-v10", "8c249e7f5b4051b6b7897c23dc4c661b1179f388", "fb8c856a4f643a6238f55762d82ed3ebe4e0cdf55b8755b8561b5e4891f381e0"}

@@ -1,39 +1,39 @@
 {
-  "release": "0.5.2",
-  "wheel_sha256": "50c42565f2ecc0d13d428d261728b1094be76735bba1552f1a02e9ccad01f14e",
+  "release": "0.6.0",
+  "wheel_sha256": "b4dec784702dd9ea339fdc331d2698df9c603935c61f15f917b64904aed6eab7",
   "current_oracles": {
     "corpus": {
       "kind": "corpus",
-      "records": 1494,
+      "records": 3874,
       "oracle_python": "3.14.11",
       "oracle_implementation": "cpython",
-      "reference_sha256": "1e001e827cc764bd5c8eea60babd0de07de2ec47ab7132e4b3374d99a8e53e4b",
-      "corpus_sha256": "d7c15c06d83c1dfddf671b81f8dead14faac7b30fe33e10aed11ab32f6d37533",
+      "reference_sha256": "1a77220d86146bc94ac4ccda3927f47d3c40e63dab24d594c8845a6b4966ad8f",
+      "corpus_sha256": "fb8c856a4f643a6238f55762d82ed3ebe4e0cdf55b8755b8561b5e4891f381e0",
       "seed": null,
-      "generator_sha256": "accf87aa6800be8499756354676101427c52851ab283df974371aa67be6038ba",
-      "sha256": "b48652d255c45729d70ea1d79de8cad619f2c84b131df51006014ae9c5f6e82f"
+      "generator_sha256": "721dde56e0cff6a6232507de9453034311c62e1e7fd09be7f5f6091874737f54",
+      "sha256": "b42d59b850035c1cfa4b013624313c9ce2e6ff5fc1f23d75f5faec3e2c0b56ef"
     },
     "differential": {
       "kind": "differential",
       "records": 40000,
       "oracle_python": "3.14.11",
       "oracle_implementation": "cpython",
-      "reference_sha256": "1e001e827cc764bd5c8eea60babd0de07de2ec47ab7132e4b3374d99a8e53e4b",
-      "corpus_sha256": "d7c15c06d83c1dfddf671b81f8dead14faac7b30fe33e10aed11ab32f6d37533",
+      "reference_sha256": "1a77220d86146bc94ac4ccda3927f47d3c40e63dab24d594c8845a6b4966ad8f",
+      "corpus_sha256": "fb8c856a4f643a6238f55762d82ed3ebe4e0cdf55b8755b8561b5e4891f381e0",
       "seed": 13263110,
-      "generator_sha256": "accf87aa6800be8499756354676101427c52851ab283df974371aa67be6038ba",
-      "sha256": "c79eab324616675d45b39d86e5e05b410fa83064d57c9f5d551dc2a15799ed88"
+      "generator_sha256": "721dde56e0cff6a6232507de9453034311c62e1e7fd09be7f5f6091874737f54",
+      "sha256": "c49c6329270fffcb23e87a863f9687a0e86dd8698d67dddb636757f8c5216d00"
     }
   },
   "targets": {
     "3.12": {
       "qualification": {
         "path": "docs/qualification-3.12.json",
-        "sha256": "58466b5812d0904646ac08ed276ddfe90d1b99163918af7f407de92644d8b548"
+        "sha256": "6372a952f670248949a866120ffa92bc2fd8382eb28b23b67120f41e7054e416"
       },
       "differential": {
         "path": "docs/differential-3.12.json",
-        "sha256": "2031773645d321f08377cdbb4239cc4a7f66cfb13010bbdde69a0961c83b1778"
+        "sha256": "9aff154d71c5a47332f64e7e25d33cde0d0d8173407ff048b1b0361fa6e04843"
       },
       "lifecycle": {
         "exit": 0,
@@ -46,8 +46,8 @@
           "tests",
           "-v"
         ],
-        "log_sha256": "5cb806cff54516f36e181f90c5117cff4e8cd85fdbfaa9412aaabf54d7bd0663",
-        "log": "tmp/q052/lifecycle-3.12.log"
+        "log_sha256": "a3be16cf1878a4fd9ade32db418e9943cbea4fa85c5754753d332a999c6ffa8d",
+        "log": "tmp/q060-f2/lifecycle-3.12.log"
       },
       "ready_identity_mutant": {
         "exit": 1,
@@ -59,17 +59,17 @@
           "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
           "-v"
         ],
-        "log_sha256": "bd5aaa41f0a9b149903be6c03aa8aec774ee95721f67735aafd25c3815268c36"
+        "log_sha256": "3520eb9f855d70660926775878a4c9ef4c53333459aa8cd56669b3e5491be322"
       }
     },
     "3.13": {
       "qualification": {
         "path": "docs/qualification-3.13.json",
-        "sha256": "2dae83776670abe65cc81b4fbce699973518362ab3ee919b70a4b43828d30c83"
+        "sha256": "02cd0f1f22a5bb2d2e447c3754f73b50bc5ed9315099b3fbab5834daa6a3fee0"
       },
       "differential": {
         "path": "docs/differential-3.13.json",
-        "sha256": "c6342be408d503a4aff4f23ecca5e7861de900904787095f8e69faafe2c81bcd"
+        "sha256": "65ebfd7bfd0297257330a5a8e8372f556469fd6f71ee4ac51b0454a1ddd038a3"
       },
       "lifecycle": {
         "exit": 0,
@@ -82,8 +82,8 @@
           "tests",
           "-v"
         ],
-        "log_sha256": "10e903044271a1fbf6be126b72a97956e9db791d2453703c8609ee4e0c627c11",
-        "log": "tmp/q052/lifecycle-3.13.log"
+        "log_sha256": "7abaa452aa14034f00d3684bab001576cff772c04ec657e55af518697a350133",
+        "log": "tmp/q060-f2/lifecycle-3.13.log"
       },
       "ready_identity_mutant": {
         "exit": 1,
@@ -95,17 +95,17 @@
           "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
           "-v"
         ],
-        "log_sha256": "e39e0ecb94105423210275e00c9626e38e3b9422804b9166a0a85c4e5c6a9e96"
+        "log_sha256": "99643a49ab9b040d8d93702f0cf50342634388f9c24c71ec86497eec07fb4df0"
       }
     },
     "3.14": {
       "qualification": {
         "path": "docs/qualification-3.14.json",
-        "sha256": "43a4ad6c82ffa6425f2eb2d1ef26d159f735b4dd8f3928233880511e73a5ca4b"
+        "sha256": "4d537392bdeb18419f4fa505a129602f1ff125c9b61b672ce8c4eb9bfb1e0c07"
       },
       "differential": {
         "path": "docs/differential-3.14.json",
-        "sha256": "0c3a9a371c23dc366a429ffa3f0cbdb2c085a01dec0dc5418c702ec0417cbd42"
+        "sha256": "44a4ec086acd38048112a7fa5877be71c3ecf7f4d38a9d1ec002dae5b130087c"
       },
       "lifecycle": {
         "exit": 0,
@@ -118,8 +118,8 @@
           "tests",
           "-v"
         ],
-        "log_sha256": "d3e518d5f1491a535b4b280cb0854d9812d1c2bfc9a71c52395d2a1469c38644",
-        "log": "tmp/q052/lifecycle-3.14.log"
+        "log_sha256": "d661d74af09918b37ab99487932bd40c434e0b4445f2d421d6e70d10e8678902",
+        "log": "tmp/q060-f2/lifecycle-3.14.log"
       },
       "ready_identity_mutant": {
         "exit": 1,
@@ -131,7 +131,7 @@
           "test_client.ClientTests.test_ready_identity_refusal_reaps_then_recovers",
           "-v"
         ],
-        "log_sha256": "36d2e00c9e4c274aa1b68a05af95049cc7ac73d020b8897fe2813eb0477105de"
+        "log_sha256": "972a2373e82303ced301b394687518d13e77c566727e1dd75bc45451cc5f07d8"
       }
     }
   }

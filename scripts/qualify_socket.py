@@ -30,7 +30,7 @@ def run(args):
     if not args.source_probe and not package.is_relative_to(ROOT/'tmp/delivery-work/installed'):
         raise ValueError('installed binding required')
     pins=json.loads((ROOT/'docs/UPSTREAM.json').read_text())
-    reference=ROOT/'tmp/fixtures/redact-v8-reference.py'
+    reference=ROOT/pins['reference_fixture']
     raw=(ROOT/pins['corpus_fixture']).read_bytes()
     assert hashlib.sha256(raw).hexdigest()==pins['corpus_sha256']
     assert hashlib.sha256(reference.read_bytes()).hexdigest()==pins['reference_sha256']

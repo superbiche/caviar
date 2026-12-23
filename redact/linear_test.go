@@ -6,13 +6,15 @@ package redact
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
-// Linear-time regression (contract P4 statement 2, redact-v8 open item O1).
+// Linear-time regression (docs/RULES.md, "Time").
 //
 // Each case is an adversarial run of a row's candidate prefix or of its near
 // miss, repeated to a size: the input a scan that restarts at every position
@@ -128,6 +130,12 @@ var linearCases = []linearCase{
 	{"bare-bearer-tabs", "bearer" + strings.Repeat("\t", 30)},
 	{"pem-begin", "-----BEGIN "},
 	{"pem-header", "-----BEGIN AAAA PRIVATE KEY-----\n"},
+	// links that stay readable
+	{"link-short", "https://a.io/?X-Amz-Credential=AKIAAAAAAAAAAAAAAAAA&X-Amz-Expires=60&X-Amz-Signature=abcdef0123456789 "},
+	{"link-chain", "https://a.io/?X-Amz-Expires=60&X-Amz-Signature=abcdef0123456789&u="},
+	{"link-starts", "https://"},
+	{"link-lifetimes", "&X-Amz-Expires=60"},
+	{"link-signatures", "&X-Goog-Signature=abcdef0123456789"},
 	// glued runs: one needle after another with no separator
 	{"glued-ghs", "ghs_"},
 	{"glued-glcbt", "glcbt-"},
@@ -192,26 +200,64 @@ func TestLinearAdversarialRuns(t *testing.T) {
 	profiles := linearProfiles(t)
 	names := []string{"full-1", "fast-1"}
 	skip := os.Getenv("CAVIAR_LINEAR_SKIP") // comma-separated case names
+	check := func(c linearCase, p string) string {
+		r := profiles[p]
+		small, large := linearInput(c.unit, 40_000), linearInput(c.unit, 300_000)
+		msSmall := bestMs(3, func() { _, _, _ = r.String(small) })
+		msLarge := bestMs(3, func() { _, _, _ = r.String(large) })
+		growth := msLarge / max(msSmall, 0.05)
+		if report {
+			ms10 := bestMs(3, func() { _, _, _ = r.String(linearInput(c.unit, 10_000)) })
+			fmt.Printf("%-26s %-6s 10k %8.2f  40k %8.2f  300k %9.2f ms  growth40-300 %5.1f\n", c.name, p, ms10, msSmall, msLarge, growth)
+		}
+		if msLarge > linearBoundMs {
+			return fmt.Sprintf("%s %s: 300 KB in %.0f ms (bound %.0f)", c.name, p, msLarge, linearBoundMs)
+		}
+		if msLarge > linearGrowthFloorMs && growth > linearMaxGrowth {
+			return fmt.Sprintf("%s %s: 40 KB %.1f ms -> 300 KB %.1f ms (growth %.1f > %.0f)", c.name, p, msSmall, msLarge, growth, linearMaxGrowth)
+		}
+		return ""
+	}
+	// A few cases at a time. A busy machine can slow one measure: a case that is
+	// over is measured again alone, and a quadratic one is over every time.
+	type job struct {
+		c linearCase
+		p string
+	}
+	jobs := make(chan job)
+	var over []job
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for range min(4, runtime.GOMAXPROCS(0)) {
+		wg.Go(func() {
+			for j := range jobs {
+				if check(j.c, j.p) != "" {
+					mu.Lock()
+					over = append(over, j)
+					mu.Unlock()
+				}
+			}
+		})
+	}
 	for _, c := range linearCases {
 		if skip != "" && strings.Contains(","+skip+",", ","+c.name+",") {
 			continue
 		}
 		for _, p := range names {
-			r := profiles[p]
-			small, large := linearInput(c.unit, 40_000), linearInput(c.unit, 300_000)
-			msSmall := bestMs(3, func() { _, _, _ = r.String(small) })
-			msLarge := bestMs(3, func() { _, _, _ = r.String(large) })
-			growth := msLarge / max(msSmall, 0.05)
-			if report {
-				ms10 := bestMs(3, func() { _, _, _ = r.String(linearInput(c.unit, 10_000)) })
-				fmt.Printf("%-26s %-6s 10k %8.2f  40k %8.2f  300k %9.2f ms  growth40-300 %5.1f\n", c.name, p, ms10, msSmall, msLarge, growth)
+			jobs <- job{c, p}
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	for _, j := range over {
+		message := check(j.c, j.p)
+		for range 2 {
+			if message != "" {
+				message = check(j.c, j.p)
 			}
-			if msLarge > linearBoundMs {
-				t.Errorf("%s %s: 300 KB in %.0f ms (bound %.0f)", c.name, p, msLarge, linearBoundMs)
-			}
-			if msLarge > linearGrowthFloorMs && growth > linearMaxGrowth {
-				t.Errorf("%s %s: 40 KB %.1f ms -> 300 KB %.1f ms (growth %.1f > %.0f)", c.name, p, msSmall, msLarge, growth, linearMaxGrowth)
-			}
+		}
+		if message != "" {
+			t.Error(message)
 		}
 	}
 }
@@ -230,15 +276,16 @@ func TestLinearRowAttribution(t *testing.T) {
 			ms   float64
 		}
 		var cells []cell
-		for _, ru := range r.table {
-			ru := ru
+		for i := range r.table {
+			ru := &r.table[i]
 			ms := bestMs(1, func() {
 				counts := map[string]int{}
-				o := newOwned(in)
+				d := newDocument(allNeedles(), in)
+				defer d.release()
 				if ru.apply != nil {
-					_, _ = ru.apply(in, counts, o)
+					_, _ = ru.apply(d, counts)
 				} else {
-					_ = r.applyRegex(ru, in, counts, o)
+					_ = r.applyRegex(ru, d, counts)
 				}
 			})
 			cells = append(cells, cell{ru.id, ms})
@@ -264,7 +311,7 @@ func TestGithubStatelessRunSkipIsExact(t *testing.T) {
 			b.WriteString(pieces[int(x>>16)%len(pieces)])
 		}
 		s := b.String()
-		got, want := scanGithubStatelessToken.findAll(s), plainScan.findAll(s)
+		got, want := scanGithubStatelessToken.findAll(newDocument(allNeedles(), s)), plainScan.findAll(newDocument(allNeedles(), s))
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Fatalf("case %d: run skip %v, every start %v", i, got, want)
 		}

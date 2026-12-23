@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -160,8 +161,14 @@ func TestProfileIdentityAndRefusal(t *testing.T) {
 		t.Fatal("profile identity alias")
 	}
 	a, _ := ProfileDescriptor("fast-1", "source-a")
-	if len(a["ordered_rules"].([]string)) != 21 {
-		t.Fatal("unexpected profile size")
+	whole, _ := ProfileDescriptor("full-1", "source-a")
+	left := whole["ordered_rules"].([]string)
+	for _, id := range a["ordered_rules"].([]string) { // an ordered subset of full-1
+		at := slices.Index(left, id)
+		if at < 0 || structuralRules[id] {
+			t.Fatalf("%s: not in full-1, or it reads the text around a credential", id)
+		}
+		left = left[at+1:]
 	}
 	a["ordered_rules"].([]string)[0] = "modified"
 	b, _ := ProfileDescriptor("fast-1", "source-a")
