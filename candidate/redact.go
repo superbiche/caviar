@@ -1733,7 +1733,7 @@ func (r *Redactor) walk(v any, counts map[string]int, underSecretKey bool, depth
 				return nil, err
 			}
 			secretKey := !r.fast && secretKeyRe.MatchString(k)
-			if sv, ok := val.(string); ok && secretKey && r.extended && (onlyReferences(sv) || handle(k, sv)) {
+			if sv, ok := val.(string); ok && secretKey && r.extended && (onlyReference(sv) || handle(k, sv)) {
 				secretKey = false
 			}
 			lk := pyLower(k)
@@ -1783,7 +1783,7 @@ func (r *Redactor) walk(v any, counts map[string]int, underSecretKey bool, depth
 				out[nk] = res
 				continue
 			}
-			if sv, ok := val.(string); ok && underSecretKey && !safeObjectKeys[lk] && !(r.extended && onlyReferences(sv)) {
+			if sv, ok := val.(string); ok && underSecretKey && !safeObjectKeys[lk] && !(r.extended && onlyReference(sv)) {
 				w, err := r.whole(sv, "json-secret-object", counts)
 				if err != nil {
 					return nil, err

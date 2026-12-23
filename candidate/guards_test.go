@@ -17,9 +17,11 @@ func TestGuardsKeepReferencesAndHandles(t *testing.T) {
 	full, more := New([]byte("0123456789abcdef")), extended(t)
 	token := "k7" + synth(21, 30, cAlnum) + "Q2"
 	for _, in := range []string{
-		"Authorization: `Bearer ${process.env.API_TOKEN}` }", "headers: { Authorization: `Bearer ${token}` },", "Authorization: Bearer <your token> to it now", "Authorization: Bearer pre-${API_TOKEN}", "Authorization: `Bearer pre-${API_TOKEN}`", "headers: { Authorization: `Bearer ${await getToken()}` }, body, signal: controller.signal });", "Authorization: Token {settings.token} ok",
-		`{"token": "prefix ${API_TOKEN}"}`, "API_TOKEN=pre-${VAULT_TOKEN}-x", "--token pre-${GH_TOKEN}",
-		"nextPageToken: " + token, "x-next-continuation-token: x next_sync_token=" + token, `{"nextToken": "` + token + `"}`, "continuation_token=" + token, "--starting-token " + token, "--token x:$(get-token)", "csrf_token=" + token, "csrfmiddlewaretoken=" + token, "API_TOKEN=x:$VAULT_TOKEN2", `{"token": "x {settings.apiToken}"}`, "Authorization: Bearer ${a} 2026", "xsrf_token=" + token, `{"credentials": {"header": "Basic ${API_TOKEN}"}}`, `"csrfToken":"` + token + `"`,
+		"Authorization: `Bearer ${process.env.API_TOKEN}` }", "headers: { Authorization: `Bearer ${token}` },", "headers: { Authorization: `Bearer ${await getToken()}` } });", "Authorization: `Bearer ${auth?.token!}`,",
+		"Use `Authorization: Bearer <your token>`", "Authorization: Token {settings.token})", `{"token": "Bearer ${API_TOKEN}"}`, `{"token": "={{ $json.api_token }}"}`, `{"token": "Bearer {{ .Values.token }}"}`,
+		"API_TOKEN=${process.env.API_TOKEN}", "--token ${{github.token}}`,", `{"credentials": {"header": "Basic ${API_TOKEN}"}}`,
+		"nextPageToken: " + token, "x-next-continuation-token: x next_sync_token=" + token, `{"nextToken": "` + token + `"}`, "continuation_token=" + token, "--starting-token " + token,
+		"csrf_token=" + token, "csrfmiddlewaretoken=" + token, "xsrf_token=" + token, `"csrfToken":"` + token + `"`,
 		`{"Description": {"secret": "` + guardUUID + `"}}`, `{\"secret\": \"` + guardUUID + `\"}`,
 	} {
 		if out := v8String(t, full, in); out == in {
@@ -35,6 +37,10 @@ func TestGuardsKeepReferencesAndHandles(t *testing.T) {
 		"DB_PASSWORD=${A}correcthorsebatterystaple", "DB_PASSWORD=${A}20261223", "DB_PASSWORD=${A}aBcDeFgH", "DB_PASSWORD=${A}k7q2m9x4", "DB_PASSWORD=${DB_PASS:-sunshine}", "DB_PASSWORD=${DB_PASS:=sunshine}", "DB_PASSWORD=x{{db|sunshine}}", "DB_PASSWORD=${DB_PASS-sunshine}", "Authorization: `Token ${a || 'sunshine'}`", "PASSWORD=\"{{ Ab12cd34ef }}{{ b }}\"", "DB_PASSWORD=${A}*&Y!9^+x*S", "Authorization: `Bearer ${token}` " + token, "Authorization: `Bearer ${token}`sunshine", "Authorization: `Bearer ${token} sunshine` }", "DB_PASSWORD='$WxGzzb&P@x9'", "Authorization: Bearer ${a} k7,q2;m9", "DB_PASSWORD={abcdefghij}", "DB_PASSWORD=%syvjyfqi", "DB_PASSWORD=x$tokenabcd#9", "DB_PASSWORD=x$tokenabcd", "DB_PASSWORD=x${correcthorsebatterystaple}", "DB_PASSWORD=horse%battery", "DB_PASSWORD=horse$battery", "DB_PASSWORD=${A}sunshine42", "DB_PASSWORD=x:{Pass2026}", "DB_PASSWORD=k7q2m9x4${A}",
 		"FACEBOOK_PAGE_TOKEN=" + token, "ARGOCD_SYNC_TOKEN=" + token, "vault_sync_token=" + token, "PAGE_TOKEN=" + token, "CSRF_SECRET_TOKEN=" + token, "csrf_token_secret=" + token, `{"facebook_page_token": "` + token + `"}`, "curl -u csrf_token:" + token + " https://x.io",
 		`{"password": "a $ b c d e"}`, "DB_PASSWORD=$Horse!Battery-Staple#2026", "DB_PASSWORD=MyPass{{abc}}!99", "DB_PASSWORD=Correct$(Horse)99", "API_KEY=${PREFIX}-Correct-Horse-Battery-Staple-2026", "Authorization: Basic ${USER}:MySecretPass!2026",
+		// what stands beside a reference or inside it may be the credential
+		`{"authorization": "Bearer {{ default 'MySecretPass99' .Values.token }}"}`, `{"authorization": "Bearer {{ env.API_TOKEN or 'MySecretPass99' }}"}`, `{"password": "${isProd && 'MySecretPass99'}"}`, `{"authorization": "Bearer $(echo MySecretPass99)"}`, `DB_PASSWORD="${VAR/old/MySecretPass99}"`,
+		"DB_PASSWORD=${MySecret!Pass#2026}", "DB_PASSWORD=Tr0ub${MyPass!99}", "DB_PASSWORD=x9!{{K#m!@2026}}", "DB_PASSWORD=P@ss99!${}", "Authorization: Basic ${USER}:Pass99", "Authorization: Bearer x9kQ2p!${ENV}", "DB_PASSWORD=x9!kQ2p${ENV}", `{"password": "x9!kQ2p${ENV}"}`,
+		"Authorization: `Bearer ${token}`, // prod fallback: MySecretPass!2026", "Authorization: Bearer <your token> to it now", "Authorization: Bearer ${a} 2026", "API_TOKEN=pre-${VAULT_TOKEN}-x", "DB_PASSWORD={correcthorse}", "Authorization: Bearer $correcthorse;", "DB_PASSWORD=$correcthorse!", "DB_PASSWORD=%s8k2m9x4",
 		"WTF_CSRF_SECRET_KEY=" + token, "XSRF_SECRET=" + token, "DB_PASSWORD={S3cr3tPwd}", "DB_PASSWORD=x:<aB3dE6gH9>", "DB_PASSWORD=x:$aB3dE6gH9k", "DB_PASSWORD=${A}{Ab12cd34ef}",
 	} {
 		if one, two := v8String(t, full, in), v8String(t, more, in); one == in || two != one {
@@ -86,7 +92,7 @@ func TestExtendedKeepsTheCorpus(t *testing.T) {
 func TestGuardsOnStructuredValues(t *testing.T) {
 	more := extended(t)
 	token := "k7" + synth(22, 30, cAlnum) + "Q2"
-	in := map[string]any{"nextPageToken": token, "secret": guardUUID, "token": "pre-${API_TOKEN}", "access_token": token, "client_secret": guardUUID, "facebook_page_token": token,
+	in := map[string]any{"nextPageToken": token, "secret": guardUUID, "token": "Bearer ${API_TOKEN}", "access_token": token, "client_secret": guardUUID, "facebook_page_token": token,
 		"credentials": map[string]any{"header": "Basic ${API_TOKEN}", "value": token}}
 	got, _, err := more.Value(in)
 	if err != nil {

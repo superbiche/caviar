@@ -275,22 +275,11 @@ func password(v string, loose, quoted bool) bool {
 	return !wordy(v)
 }
 
-// mixed reports a value that no name of a format or of a version looks like
-// (`sha256sum`, `iso8601`): three classes of characters, or digits in two places.
+// mixed reports a value that no name in a sentence looks like (`sha256sum`,
+// `OAuth2Client`, `Invalid!`): digits in two places, a digit and a symbol, or
+// letters in a mix of cases.
 func mixed(v string) bool {
-	runs, lower, upper, symbol := digitRuns(v), 0, 0, 0
-	for i := 0; i < len(v); i++ {
-		switch c := v[i]; {
-		case c >= '0' && c <= '9':
-		case c >= 'a' && c <= 'z':
-			lower = 1
-		case c >= 'A' && c <= 'Z':
-			upper = 1
-		case strings.IndexByte("-_./: ", c) < 0:
-			symbol = 1
-		}
-	}
-	return runs > 1 || min(runs, 1)+lower+upper+symbol > 2
+	return digitRuns(v) > 1 || hasDigit(v) && strings.ContainsAny(strings.TrimRight(v, "!?"), "!@#$%^&*+=~?") || mixedCase(v)
 }
 
 func digitRuns(v string) int {
@@ -662,13 +651,16 @@ type commandFlag struct {
 	command string
 	flags   string // the letters of the flags
 	user    byte   // the flag takes `user<sep>password`
+	noun    bool   // the name is also a service or a protocol: it counts only where a command starts
 }
 
 var commandFlags = []commandFlag{
-	{"curl", "uU", ':'}, {"sshpass", "p", 0}, {"redis-cli", "a", 0},
-	{"docker login", "p", 0}, {"podman login", "p", 0}, {"registry login", "p", 0}, {"nerdctl login", "p", 0}, {"az login", "p", 0},
-	{"mongo", "p", 0}, {"sqlcmd", "P", 0}, {"cqlsh", "p", 0}, {"ldapsearch", "w", 0}, {"ldapmodify", "w", 0}, {"ldapadd", "w", 0}, {"ldapwhoami", "w", 0},
-	{"mosquitto_", "P", 0}, {"smbclient", "U", '%'}, {"rabbitmqadmin", "p", 0}, {"influx", "p", 0}, {"ftp", "u", ','}, {"httpie", "a", ':'}, {"http ", "a", ':'}, {"unzip", "P", 0},
+	{"curl", "uU", ':', false}, {"sshpass", "p", 0, false}, {"redis-cli", "a", 0, false},
+	{"docker login", "p", 0, false}, {"podman login", "p", 0, false}, {"registry login", "p", 0, false}, {"nerdctl login", "p", 0, false}, {"az login", "p", 0, false},
+	{"mongo", "p", 0, true}, {"mongosh", "p", 0, false}, {"mongodump", "p", 0, false}, {"mongorestore", "p", 0, false}, {"mongoexport", "p", 0, false}, {"mongoimport", "p", 0, false}, {"mongostat", "p", 0, false},
+	{"sqlcmd", "P", 0, false}, {"cqlsh", "p", 0, false}, {"ldapsearch", "w", 0, false}, {"ldapmodify", "w", 0, false}, {"ldapadd", "w", 0, false}, {"ldapwhoami", "w", 0, false},
+	{"mosquitto_pub", "P", 0, false}, {"mosquitto_sub", "P", 0, false}, {"smbclient", "U", '%', false}, {"rabbitmqadmin", "p", 0, false},
+	{"influx", "p", 0, true}, {"ftp", "u", ',', true}, {"httpie", "a", ':', true}, {"http", "a", ':', true}, {"unzip", "P", 0, false},
 }
 
 var scanCommands = func() *candidateScan {
@@ -679,9 +671,56 @@ var scanCommands = func() *candidateScan {
 	return newCandidateScan(candidateSpec{body: `[a-z]`, needles: needles, wordStart: true})
 }()
 
-var portMapping = regexp.MustCompile(`^(?:[0-9.]+:)?[0-9-]+:[0-9-]+(?:/[a-z]+)?$`) // `docker run --name mongo -p 27017:27017`
+var portMapping = regexp.MustCompile(`^(?:.+:)?[0-9-]+:[0-9-]+(?:/[a-z]+)?$`) // `docker run --name mongo -p 27017:27017`
 
 const maxCommand = 1024 // how far a flag is looked for after its command
+
+// commandAt is the command that the text at f runs, if any.
+func commandAt(s string, f int) (cmd commandFlag, ok bool) {
+	for _, c := range commandFlags {
+		if e := f + len(c.command); strings.HasPrefix(s[f:], c.command) && e < len(s) && (s[e] == ' ' || s[e] == '\t') {
+			return c, !c.noun || commandStart(s, f)
+		}
+	}
+	return cmd, false
+}
+
+// commandStart reports that a command can start at f: at the start of a line,
+// after a prompt, a separator or a quote, or after a word that runs its
+// argument.
+func commandStart(s string, f int) bool {
+	e := f
+	for e > 0 && (s[e-1] == ' ' || s[e-1] == '\t') {
+		e--
+	}
+	if e == 0 || strings.IndexByte("\n;|&($#>`\"'", s[e-1]) >= 0 {
+		return true
+	}
+	st := e
+	for st > 0 && e-st < 8 && nameByte(s[st-1]) {
+		st--
+	}
+	switch s[st:e] {
+	case "sudo", "exec", "time", "then", "do", "else", "nohup", "env", "--":
+		return e < f
+	}
+	return false
+}
+
+// commandEnds reports that the command started at f ends at i.
+func commandEnds(s string, f, i int) bool {
+	switch s[i] {
+	case '\n':
+		return s[i-1] != '\\'
+	case ';', '|', '`':
+		return true
+	case '&': // `&&` and ` &`, not the `&` of a URL
+		return s[i-1] == ' ' || i+1 < len(s) && s[i+1] == '&'
+	case ')':
+		return f > 0 && s[f-1] == '('
+	}
+	return false
+}
 
 func (r *Redactor) commandApply(d *document, counts map[string]int) (string, error) {
 	s, o := d.s, d.owned()
@@ -694,17 +733,15 @@ func (r *Redactor) commandApply(d *document, counts map[string]int) (string, err
 		}
 		loc.skipCandidate(which)
 		pos = f + 1
-		var cmd commandFlag
-		for _, c := range commandFlags {
-			if strings.HasPrefix(s[f:], c.command) && len(c.command) > len(cmd.command) {
-				cmd = c
-			}
+		cmd, ok := commandAt(s, f)
+		if !ok {
+			continue
 		}
 		end := min(len(s), f+maxCommand)
 		i := f + len(cmd.command)
 		for i < end {
 			c := s[i]
-			if c == '\n' && (s[i-1] != '\\') || c == ';' || c == '|' {
+			if commandEnds(s, f, i) {
 				break
 			}
 			if (c == ' ' || c == '\t') && i+2 < end && s[i+1] == '-' {
@@ -721,12 +758,12 @@ func (r *Redactor) commandApply(d *document, counts map[string]int) (string, err
 				if vs > 0 && vs < end {
 					spaced := strings.IndexByte(" \t=", s[vs]) >= 0
 					if spaced {
-						vs++
+						vs = blankEnd(s, vs+1)
 					}
 					if a, b, quoted, ok := valueAt(s, place{vs: vs, loose: true}, false); ok {
 						if cmd.user != 0 {
 							j := strings.IndexByte(s[a:b], cmd.user)
-							if j < 0 {
+							if j < 0 || !spaced && strings.IndexByte(s[a:a+j], '=') >= 0 { // `-user-agent=App:v2`
 								i = b
 								continue
 							}

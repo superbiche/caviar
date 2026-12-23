@@ -52,10 +52,12 @@ Every candidate profile is faster than the released `fast-1`.
   list (`nextPageToken`, `continuation_token`), a CSRF token, and a UUID under
   the bare key `secret`, which some tools use as a document handle.
 
-A guard on code applies only when less than eight characters stand beside the
-references, so a real credential glued to one stays masked. A cursor or a CSRF
-token is known by its whole name: `FACEBOOK_PAGE_TOKEN`, `PAGE_TOKEN` and
-`CSRF_SECRET_TOKEN` stay masked. The guard on UUIDs is a trade: a few servers,
+The guard on code asks for a value that is one reference and nothing else, after
+an optional `Bearer` or `Basic`. A value with anything beside the reference
+(`${PREFIX}-Pass99`), or with a string inside it (`{{ default '…' .token }}`),
+stays masked. A cursor or a CSRF token is known by its whole name:
+`FACEBOOK_PAGE_TOKEN`, `PAGE_TOKEN` and `CSRF_SECRET_TOKEN` stay masked.
+The guard on UUIDs is a trade: a few servers,
 such as old Keycloak versions, give UUIDs as client secrets. Under any other
 name (`client_secret`) they stay masked.
 
@@ -72,12 +74,15 @@ stays readable.
 
 The set only gave totals, never a case. Before the guards the totals were 472
 caught and 26 damaged. The guards come from counts on real outputs and from the
-corpus, and the later fixes from a code review. On the `redact-v8` corpus,
+corpus, and the later fixes from two rounds of code review. On the `redact-v8` corpus,
 `full-2` keeps every marker of `full-1` and leaves readable all that a case says
 must stay.
 
-On about 53,000 real command outputs, the profiles write a marker in 598
-(`fast-1`), 940 (`full-1`) and 967 (`full-2`) of them.
+On about 62,000 real tool outputs, the profiles write a marker in 669
+(`fast-1`), 1,061 (`full-1`) and 1,086 (`full-2`) of them. A program judged the
+masked values by their shape. Of the 1,108 markers that `full-1` adds to
+`fast-1`, 474 are on code, a UUID or plain words. Of the 261 that the new rows
+add to `full-1`, 26 are.
 
 What `full-2` still misses is mostly a bare value with no name beside it, as
 `pass show x` prints. The engine cannot tell it from any other word.
