@@ -67,7 +67,12 @@ func handleAt(s string, a, b int) bool {
 func guarded(s string, sp span) bool {
 	switch sp.rule {
 	case "header-credential": // the scheme word may stand before the span
-		return onlyReference(s[sp.a:sp.b]) || onlyReference("Bearer "+s[sp.a:sp.b])
+		before := strings.TrimRight(s[max(0, sp.a-maxSeparator):sp.a], " \t")
+		word := len(before)
+		for word > 0 && isASCIILetter(before[word-1]) {
+			word--
+		}
+		return onlyReference(s[sp.a:sp.b]) || onlyReference(before[word:]+" "+s[sp.a:sp.b])
 	case "json-secret-object":
 		return onlyReference(s[sp.a:sp.b])
 	case "json-secret-field", "env-secret-assignment", "cli-flag-secret":

@@ -40,7 +40,7 @@ func TestGuardsKeepReferencesAndHandles(t *testing.T) {
 		// what stands beside a reference or inside it may be the credential
 		`{"authorization": "Bearer {{ default 'MySecretPass99' .Values.token }}"}`, `{"authorization": "Bearer {{ env.API_TOKEN or 'MySecretPass99' }}"}`, `{"password": "${isProd && 'MySecretPass99'}"}`, `{"authorization": "Bearer $(echo MySecretPass99)"}`, `DB_PASSWORD="${VAR/old/MySecretPass99}"`,
 		"DB_PASSWORD=${MySecret!Pass#2026}", "DB_PASSWORD=Tr0ub${MyPass!99}", "DB_PASSWORD=x9!{{K#m!@2026}}", "DB_PASSWORD=P@ss99!${}", "Authorization: Basic ${USER}:Pass99", "Authorization: Bearer x9kQ2p!${ENV}", "DB_PASSWORD=x9!kQ2p${ENV}", `{"password": "x9!kQ2p${ENV}"}`,
-		"Authorization: `Bearer ${token}`, // prod fallback: MySecretPass!2026", "Authorization: Bearer <your token> to it now", "Authorization: Bearer ${a} 2026", "API_TOKEN=pre-${VAULT_TOKEN}-x", "DB_PASSWORD={correcthorse}", "Authorization: Bearer $correcthorse;", "DB_PASSWORD=$correcthorse!", "DB_PASSWORD=%s8k2m9x4",
+		"Authorization: `Bearer ${token}`, // prod fallback: MySecretPass!2026", "Authorization: Bearer <your token> to it now", "Authorization: Bearer ${a} 2026", "API_TOKEN=pre-${VAULT_TOKEN}-x", "DB_PASSWORD={correcthorse}", "X-Api-Key: {S3cr3tPwd99}", "Private-Token: {S3cr3tPwd99}", "Authorization: {S3cr3tPwd99}", "Authorization: Bearer $correcthorse;", "DB_PASSWORD=$correcthorse!", "DB_PASSWORD=%s8k2m9x4",
 		"WTF_CSRF_SECRET_KEY=" + token, "XSRF_SECRET=" + token, "DB_PASSWORD={S3cr3tPwd}", "DB_PASSWORD=x:<aB3dE6gH9>", "DB_PASSWORD=x:$aB3dE6gH9k", "DB_PASSWORD=${A}{Ab12cd34ef}",
 	} {
 		if one, two := v8String(t, full, in), v8String(t, more, in); one == in || two != one {

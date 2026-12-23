@@ -214,7 +214,7 @@ func wordy(v string) bool {
 func mixedCase(s string) bool {
 	n := 0
 	for i := 1; i < len(s); i++ {
-		if s[i-1] >= 'a' && s[i] < 'a' {
+		if s[i-1] >= 'a' && s[i-1] <= 'z' && s[i] >= 'A' && s[i] <= 'Z' {
 			n++
 		}
 	}
@@ -660,7 +660,7 @@ var commandFlags = []commandFlag{
 	{"mongo", "p", 0, true}, {"mongosh", "p", 0, false}, {"mongodump", "p", 0, false}, {"mongorestore", "p", 0, false}, {"mongoexport", "p", 0, false}, {"mongoimport", "p", 0, false}, {"mongostat", "p", 0, false},
 	{"sqlcmd", "P", 0, false}, {"cqlsh", "p", 0, false}, {"ldapsearch", "w", 0, false}, {"ldapmodify", "w", 0, false}, {"ldapadd", "w", 0, false}, {"ldapwhoami", "w", 0, false},
 	{"mosquitto_pub", "P", 0, false}, {"mosquitto_sub", "P", 0, false}, {"smbclient", "U", '%', false}, {"rabbitmqadmin", "p", 0, false},
-	{"influx", "p", 0, true}, {"ftp", "u", ',', true}, {"httpie", "a", ':', true}, {"http", "a", ':', true}, {"unzip", "P", 0, false},
+	{"ftp", "u", ',', true}, {"httpie", "a", ':', true}, {"http", "a", ':', true}, {"unzip", "P", 0, false},
 }
 
 var scanCommands = func() *candidateScan {
@@ -701,7 +701,7 @@ func commandStart(s string, f int) bool {
 		st--
 	}
 	switch s[st:e] {
-	case "sudo", "exec", "time", "then", "do", "else", "nohup", "env", "--":
+	case "sudo", "time", "then", "do", "else", "nohup", "env", "--":
 		return e < f
 	}
 	return false
@@ -716,8 +716,8 @@ func commandEnds(s string, f, i int) bool {
 		return true
 	case '&': // `&&` and ` &`, not the `&` of a URL
 		return s[i-1] == ' ' || i+1 < len(s) && s[i+1] == '&'
-	case ')':
-		return f > 0 && s[f-1] == '('
+	case '"', '\'': // the quote that opens just before the command
+		return f > 0 && s[f-1] == s[i] && (s[i-1] == '\\') == (f > 1 && s[f-2] == '\\')
 	}
 	return false
 }
@@ -738,10 +738,27 @@ func (r *Redactor) commandApply(d *document, counts map[string]int) (string, err
 			continue
 		}
 		end := min(len(s), f+maxCommand)
+		for { // a command inside this one has its own flags: `docker exec mongo sh -c "curl …"`
+			next, which := loc.next(pos)
+			if next < 0 || next >= end {
+				break
+			}
+			if _, ok := commandAt(s, next); ok {
+				end = next
+				break
+			}
+			loc.skipCandidate(which)
+		}
+		open := 0 // parentheses
 		i := f + len(cmd.command)
 		for i < end {
 			c := s[i]
-			if commandEnds(s, f, i) {
+			if c == '(' {
+				open++
+			} else if c == ')' {
+				open--
+			}
+			if open < 0 || commandEnds(s, f, i) { // `$(sudo redis-cli ping)`
 				break
 			}
 			if (c == ' ' || c == '\t') && i+2 < end && s[i+1] == '-' {
