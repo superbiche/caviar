@@ -3,15 +3,15 @@
   "module": "github.com/superbiche/caviar",
   "source_kind": "git-tree",
   "source_path": "redact",
-  "source": "a441dff0b78532b268184648f58f056393614417",
+  "source": "01734564f15d10c3b43aab2596060347bb84f201",
   "runtime_files": {
-    "findings.go": "ff339b41f90efe728377e6a3c7683545d75812d26712a72a6f408b8e88865ef6",
-    "locate.go": "8567918e3a0be83efe9091e46677b211a91653edabee47760f71ff786f262927",
-    "profiles.go": "1f3dc28baa81cb48badc3992f1f74b07f08e3c662e080cf3ac1355db65ee4462",
-    "pyword_table.go": "95866ee260219e3d7b5de9fa016bc798b36f9ecd49453245aeb23a3c8a8dafe9",
-    "redact.go": "400ce3bb41afb1a9ee23afe4adb23a38afe0a9ce654974b37b8c21bb24981e38"
+    "findings.go": "4400b464da8d31b8344e1c75564d42cf77d23299f531c9c8e6f7458603420f59",
+    "locate.go": "3b9b0b38c8a8ebd6d9d97a21e590626162349a8a639a7401158c10feeb58b2d6",
+    "profiles.go": "22b3129defa9897eb32c07f530941483b6e12aecb95581418c8863d3952eb56c",
+    "pyword_table.go": "fd7753ca0d80a78007b07e09768ee4cbe2959276f88dd3a7364b63454f734348",
+    "redact.go": "597021a6be44b2a9fed1c62ad8c09980cc241ece0305af84f64025b87c38ec48"
   },
-  "license_sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+  "license_sha256": "2a547f806470e5a0918f41007f92448546e6bcde550d9fc2fd552cc7ef6203d6",
   "rules": "redact-v8",
   "spec_sha256": "cfecda0c51463d9a2b542cba405afbba64bf3a1bff6a0d15982f03e31957ab3e",
   "reference_sha256": "1e001e827cc764bd5c8eea60babd0de07de2ec47ab7132e4b3374d99a8e53e4b",

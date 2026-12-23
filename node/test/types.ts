@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: MIT
 import {Client,Pool,CaviarError, type Json, type Result} from '../lib/index.js';
 const c = new Client(new Uint8Array(32));
 const p = new Pool(null,2,{allowPlain:true,acquireTimeout:0});

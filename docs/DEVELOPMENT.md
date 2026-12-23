@@ -53,7 +53,7 @@ vulnerability reporting channel must be enabled before a public push or tag.
 
 ## Python compatibility qualification
 
-Build with the qualified CPython 3.14 backend. The 0.5.1 wheel supports
+Build with the qualified CPython 3.14 backend. The 0.5.2 wheel supports
 CPython 3.12, 3.13 and 3.14 on Linux/amd64. `make build` performs the offline
 build. `make test` prepares the pinned fixtures, verifies provenance, runs
 `go test` and `go vet`, and runs unittest discovery using `PYTHON` and the
@@ -105,7 +105,7 @@ streams are byte-identical.
 
 ## Node/TypeScript preparation
 
-The local Node package is aligned at 0.5.1 (worker release 0.5.1) and supports Node >=24 on Linux/x64,
+The local Node package is aligned at 0.5.2 (worker release 0.5.2) and supports Node >=24 on Linux/x64,
 qualified on installed Node 26.13.1. The build uses Node's built-in TypeScript
 type erasure, requires no fetched build tool or runtime dependency, and copies
 worker/manifest bytes from the exact Python wheel. Type declarations are checked
@@ -121,7 +121,7 @@ in the shell. Install both with `mise install`, through Safe.
 
 `make build-python` builds the wheel without requiring Node; `make build-node`
 builds the Node artifact from an existing exact wheel. Aggregate `make build`
-builds both wheel and deterministic `dist/superbiche-private-caviar-0.5.1.tgz`;
+builds both wheel and deterministic `dist/superbiche-private-caviar-0.5.2.tgz`;
 `make test` includes the existing Python/native gates and source Node lifecycle
 and declaration tests. Those source tests are preparation, not installed evidence.
 The package API and event-loop deadline limitation are in `node/README.md`.
@@ -165,7 +165,7 @@ Go binaries or probes that spawn the worker. Normal host exit cleanup, stopped
 worker deadlines, parallel progress and /proc executable leak checks are part
 of the lifecycle suite. Public publication and consumer adoption remain separate.
 
-The npm package version 0.5.1 equals `workerRelease` 0.5.1:
+The npm package version 0.5.2 equals `workerRelease` 0.5.2:
 only the worker field binds the manifest/ready identity. Private qualification
 prereleases rc.1/rc.2 remain immutable. The coordinator publishes the frozen
 stable artifact; one exact Safe install with `--ignore-scripts` and full installed

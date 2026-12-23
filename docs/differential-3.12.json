@@ -1,54 +1,54 @@
 {
   "identity": {
     "protocol": 1,
-    "release": "0.5.1",
+    "release": "0.5.2",
     "rules": "redact-v8",
-    "source": "a441dff0b78532b268184648f58f056393614417",
+    "source": "01734564f15d10c3b43aab2596060347bb84f201",
     "corpus": "d7c15c06d83c1dfddf671b81f8dead14faac7b30fe33e10aed11ab32f6d37533"
   },
   "artifact_hashes": {
-    "__init__.py": "396a1afcd6b4cf4e3fab3d891d7dc98d220ef7b5c7fb52c725abde44bad3b0ae",
-    "client.py": "03e0540617931c27d95a321bbe37e5689baeeebd0444fd05c460c00fb523fed7",
-    "pool.py": "ec7d1f680cfbc867d184fa77eb9c6f9ce022952fbbe9809c5cdde57752e9eb58",
-    "socket_client.py": "eebcae2aa460042cb577b5fe0e5461e0fa2573fb5c1754060ec96b04eab135ef",
-    "socket_pool.py": "279eb2c75f58204801a36ed91608defb0053904015faf7364b1d795738bd38fc",
-    "incidents.py": "2ef4f2619df8c250b581df3e19d2afcbae3019f683219e2e2429ef7b6c3cd600",
-    "spool.py": "1b1bae2b51594f682eca1e977ab5ff97266e1ab524e3b5bcd6a4a70d7725f25e",
-    "policy.py": "c7192d19432c6ca32637acc3d8ce51face244085e1099745512720ce0a0aae10",
-    "testing.py": "a54ce144659ddfb9d8934917df3b053101b9494106ddacc08a2396c08d1a324a",
-    "_bin/caviar-redact-worker": "b01f549a012233f792dbc096f33667cd3e89e093cd60ffd81bba6da70ed7d123",
-    "_bin/manifest.json": "f7fd03aee0f58e2f12cbd7324d9b09f3cbe82fdeaf87fa4f5dc82c03a9fd0f67"
+    "__init__.py": "d50a0fba8815472c7440423ba8c1d0ceb96f801e891df7944f712bc0c9853f1d",
+    "client.py": "5cdc40d8891a2d364708dd0395d1c366d673679aff476eaf4d611e1357e8ffef",
+    "pool.py": "0220b14cf96a56bb546a825187ee9bacdc26a066d26dc54553795e092afdd258",
+    "socket_client.py": "20688e2217f5ee898817f265349f3d38e7ead86e5d7c403fa2150b942286d39a",
+    "socket_pool.py": "121963fe3aeb28eecf009d1b8f64b4fddb3747c6b8dd1c4a7061a05195cf405f",
+    "incidents.py": "95d13744e5ed2469c4788e2086e8e556b5b6da1b019e09b52377ab096c56f713",
+    "spool.py": "46b35372217277fab59fd7c99b865bc04701b5c0cb67280874093d3278593754",
+    "policy.py": "e6aa6c942bcf657d6f59f35635dace5b28a7cd061acc0e0a418b14483dbaba55",
+    "testing.py": "d9739be132c34a6519783e8d09aa268130dd0941d1ebcc524740aa9cee6dceb3",
+    "_bin/caviar-redact-worker": "dca30971c68f30f97b11ed3e774c87421a20e2552125e00bb619e67c24daf5d1",
+    "_bin/manifest.json": "1e7376f9f4083beaf02610a6f534dcaf39786107c790ed4b45c40de15e0418dd"
   },
-  "wheel_sha256": "93a690effa175c1114d42d6cec2e074122db6139c58d59bbc3f787d945ad1152",
+  "wheel_sha256": "50c42565f2ecc0d13d428d261728b1094be76735bba1552f1a02e9ccad01f14e",
   "reference_sha256": "1e001e827cc764bd5c8eea60babd0de07de2ec47ab7132e4b3374d99a8e53e4b",
   "oracle": {
     "kind": "differential",
     "records": 40000,
-    "oracle_python": "3.14.10",
+    "oracle_python": "3.14.11",
     "oracle_implementation": "cpython",
     "reference_sha256": "1e001e827cc764bd5c8eea60babd0de07de2ec47ab7132e4b3374d99a8e53e4b",
     "corpus_sha256": "d7c15c06d83c1dfddf671b81f8dead14faac7b30fe33e10aed11ab32f6d37533",
     "seed": 13263110,
-    "generator_sha256": "314343284cd524e411a1c2430afeec2c743ad3f8a4fb14955a49ec8edeaafedd",
+    "generator_sha256": "accf87aa6800be8499756354676101427c52851ab283df974371aa67be6038ba",
     "sha256": "c79eab324616675d45b39d86e5e05b410fa83064d57c9f5d551dc2a15799ed88"
   },
   "python": "3.12.16",
-  "platform": "Linux-7.3.6-200.fc44.x86_64-x86_64-with-glibc2.43",
-  "binding_path": "tmp/delivery-work/installed/v8-051/caviar_redact",
+  "platform": "Linux-7.3.9-200.fc44.x86_64-x86_64-with-glibc2.43",
+  "binding_path": "tmp/delivery-work/installed/v8-052/caviar_redact",
   "samples_per_row": 30,
   "warmups": 1,
   "cases": 10000,
   "mismatches": [],
   "p4_rows": [],
   "load_before": [
-    13.29443359375,
-    14.26806640625,
-    16.9287109375
+    26.03515625,
+    26.32666015625,
+    25.42822265625
   ],
   "load_after": [
-    12.9345703125,
-    14.15966796875,
-    16.86474609375
+    26.14208984375,
+    26.33349609375,
+    25.43994140625
   ],
   "worst_ratio": null,
   "p4_over_budget": [],

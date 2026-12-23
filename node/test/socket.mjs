@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Michel Tomas
 import assert from 'node:assert/strict';
 import {createHash, createHmac} from 'node:crypto';
@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url';
 const {Client, Pool, expectedIdentity, maxValueBytes, serverBinary, IncidentWriter} = await import(pathToFileURL((process.env.CAVIAR_NODE_PACKAGE ?? new URL('..', import.meta.url).pathname) + '/lib/index.js'));
 const path = process.argv[2];
 const identity = await expectedIdentity();
-assert.equal(identity.release, '0.5.1');
+assert.equal(identity.release, '0.5.2');
 assert(Object.isFrozen(identity));
 assert((await serverBinary()).endsWith('caviar-redact-worker'));
 assert(maxValueBytes() < 2 ** 21 && maxValueBytes() > 2000000);

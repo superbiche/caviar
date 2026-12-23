@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Michel Tomas
 """The repository selects the tool versions its Node lifecycle test asserts (#2513)."""
 import ast

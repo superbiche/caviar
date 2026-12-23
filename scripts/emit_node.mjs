@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Michel Tomas
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';

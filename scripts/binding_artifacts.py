@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Michel Tomas
 """Exact installed Python payload surface shared by producers and receipt gates."""
 FILES = ("__init__.py", "client.py", "pool.py", "socket_client.py", "socket_pool.py",

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Michel Tomas
 // Internal keyless delivery worker. Disk append lives in the one bundled binary.
 import {parentPort, workerData} from 'node:worker_threads';

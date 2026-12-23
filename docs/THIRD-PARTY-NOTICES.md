@@ -1,7 +1,7 @@
 # Third-party notices
 
 The wheel embeds a static worker built with the Go runtime and standard
-library. Their Go Authors license follows. Caviar source is AGPL-3.0-only;
+library. Their Go Authors license follows. Caviar source is MIT;
 this notice preserves the independently licensed runtime components.
 No Python interpreter, TruffleHog executable or external encoding library
 is distributed in the wheel.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Michel Tomas
 
 """Load the redact-v8 oracle: the hash-pinned published public reference (redact-v8-reference-public-20261204.py)."""

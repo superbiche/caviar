@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Michel Tomas
 """Compare one installed interpreter to the streamed canonical 3.14 oracle."""
 from binding_artifacts import FILES

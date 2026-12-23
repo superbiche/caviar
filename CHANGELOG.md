@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.2
+
+- License: Caviar is now MIT. Releases up to 0.5.1 stay under AGPL-3.0-only.
+- No rule, marker, hit count, protocol or API change: the code is that of
+  0.5.1. The packaged identity changes all the same, because it binds the
+  release and the core source tree, whose license headers changed: release
+  0.5.2, a new `source`, and so new `full-1` and `fast-1` profile digests. A
+  consumer that pins them re-pins when it upgrades. The rules string stays
+  `redact-v8`, on the same corpus and reference.
+- Tests and tooling since 0.5.1: `mise.toml` selects the qualified Node and
+  TypeScript, `make test` defaults the binding to the built source tree, and
+  timing-dependent incident, spool and socket tests wait for outcomes.
+
 ## 0.5.1
 
 - Fix: 0.5.0 has a known superlinear path. Redacting text that holds a long run

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Michel Tomas
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -57,7 +57,7 @@ test('socket health validates liveness and refuses total loss after init', {time
     const client=Client.fromSocket(path);
     try{
       if(vector.error)await assert.rejects(client.health(),code(vector.error));
-      else assert.equal((await client.health()).release,'0.5.1');
+      else assert.equal((await client.health()).release,'0.5.2');
     }finally{
       await client.close();for(const peer of peers)peer.destroy();
       await new Promise(resolve=>server.close(resolve));rmSync(root,{recursive:true,force:true});

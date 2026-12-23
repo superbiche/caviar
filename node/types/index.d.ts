@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Michel Tomas
 export type Json = null | boolean | string | number | bigint | Json[] | { [key: string]: Json };
 export type Hit = { rule: string; count: number };
