@@ -42,19 +42,22 @@ Every candidate profile is faster than the released `fast-1`.
 
 `full-2` runs the `full-1` table, then more rows on what it left:
 
-- `shapes.go`: about 115 token formats and key containers that the table does
+- `shapes.go`: about 130 token formats and key containers that the table does
   not know (webhooks, OAuth secrets, password hashes, PGP and PuTTY keys…).
 - `named.go`: values that their name says are credentials, for more names
   (`DB_PASS`, `passphrase`, `*_KEY`, `mot de passe`) in more places (PHP and
   Ruby arrays, `define()`, XML, tables, name/value pairs, command flags).
 - `guards.go`: what `full-1` masks and `full-2` leaves readable, because it is
   no credential: a value written in code (`Bearer ${token}`), the cursor of a
-  list (`nextPageToken`), a CSRF token, and a UUID under the bare key `secret`,
-  which some tools use as a document handle.
+  list (`nextPageToken`, `continuation_token`), a CSRF token, and a UUID under
+  the bare key `secret`, which some tools use as a document handle.
 
-The last guard is a trade: a few servers, such as old Keycloak versions, give
-UUIDs as client secrets. Under any other name (`client_secret`) they stay
-masked.
+A guard on code applies only when less than eight characters stand beside the
+references, so a real credential glued to one stays masked. A cursor or a CSRF
+token is known by its whole name: `FACEBOOK_PAGE_TOKEN`, `PAGE_TOKEN` and
+`CSRF_SECRET_TOKEN` stay masked. The guard on UUIDs is a trade: a few servers,
+such as old Keycloak versions, give UUIDs as client secrets. Under any other
+name (`client_secret`) they stay masked.
 
 Results on a blind test set of 521 texts with secrets and 240 ordinary ones.
 Another model wrote it without seeing this repository, and nobody read it while
@@ -65,15 +68,16 @@ stays readable.
 | --- | ---: | ---: |
 | `fast-1` | 249 of 521 (48 %) | 18 of 240 |
 | `full-1` | 339 of 521 (65 %) | 23 of 240 |
-| `full-2` | 472 of 521 (91 %) | 22 of 240 |
+| `full-2` | 475 of 521 (91 %) | 23 of 240 |
 
-The set was scored before the guards (472 caught, 26 damaged) and after them.
-The guards come from counts on real outputs and from the corpus, not from the
-set. On the `redact-v8` corpus, `full-2` keeps every marker of `full-1` and
-leaves readable all that a case says must stay.
+The set only gave totals, never a case. Before the guards the totals were 472
+caught and 26 damaged. The guards come from counts on real outputs and from the
+corpus, and the later fixes from a code review. On the `redact-v8` corpus,
+`full-2` keeps every marker of `full-1` and leaves readable all that a case says
+must stay.
 
 On about 53,000 real command outputs, the profiles write a marker in 598
-(`fast-1`), 940 (`full-1`) and 915 (`full-2`) of them.
+(`fast-1`), 940 (`full-1`) and 967 (`full-2`) of them.
 
 What `full-2` still misses is mostly a bare value with no name beside it, as
 `pass show x` prints. The engine cannot tell it from any other word.

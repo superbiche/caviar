@@ -19,54 +19,83 @@ import (
 
 // reference is a part of a value that names something instead of being it: each
 // group is the name of one form. The forms after the third can be a credential
-// by chance (an ODBC password is written `{…}`) and need a boundary before them.
-var reference = regexp.MustCompile(`\$\{([^{}]*)\}|\$\(([^()]*)\)|\{\{([^{}]*)\}\}|(?:^|[\s"'=:(` + "`" + `])(?:\$([A-Za-z_][A-Za-z0-9_]*)|<([A-Za-z][^<>]*)>|\{([A-Za-z_][A-Za-z0-9_.\[\]'"()]*)\}|%s|%v)`)
+// by chance (`$` and braces are common in passwords), see shortReference.
+var reference = regexp.MustCompile(`\$\{([^{}]*)\}|\$\(([^()]*)\)|\{\{([^{}]*)\}\}|(?:^|[\s"'=:(` + "`" + `])(?:\$([A-Za-z_][A-Za-z0-9_]*)|<([A-Za-z][^<>]*)>|\{([A-Za-z_][A-Za-z0-9_.\[\]'"()]*)\}|(%[sv]))`)
 
-// referenceName reports the name of a reference: words, and no operator, since
-// what follows one is a default value (`${DB_PASSWORD:-…}`, `{{ a | default('…') }}`).
-func referenceName(name string, shell bool) bool {
-	return !strings.ContainsAny(name, ":=|?+,") && !(shell && strings.Contains(name, "-")) && plainWords(name, true)
-}
+const (
+	longForms    = 3                   // the groups of `${…}`, `$(…)` and `{{…}}`
+	referenceEnd = " \t\r\n\"'`)},;\\" // what may follow a short form
+	plainLimit   = Floor - 1           // what may stand beside the references: less than any credential
+)
 
-// onlyReferences reports a value made of references and plain words.
+var (
+	schemeWord = regexp.MustCompile(`^(?i:bearer|basic|token|digest)[ \t]`) // no part of the credential after it
+	secretWord = regexp.MustCompile(`(?i)pass|pwd|token|key|secret|cred|auth|jwt|session|cookie|^%`)
+)
+
+// onlyReferences reports a value made of references: what stands beside them is
+// shorter than the shortest credential the engine redacts.
 func onlyReferences(v string) bool {
 	if !strings.ContainsAny(v, "$<{%") {
 		return false
 	}
-	refs := reference.FindAllStringSubmatchIndex(v, -1)
-	if refs == nil {
-		return false
+	if len(v) > 1 && v[0] == '`' { // a header value runs to the end of the line: read the template literal, then the code after it
+		if end := strings.IndexByte(v[1:], '`') + 1; end > 0 {
+			if !plainCode(v[end+1:]) {
+				return false
+			}
+			v = v[1:end]
+		}
 	}
-	at := 0
+	at, beside := len(schemeWord.FindString(v)), 0
+	refs := reference.FindAllStringSubmatchIndex(v, -1)
 	for _, m := range refs {
-		for g := 2; g < len(m); g += 2 {
-			if m[g] >= 0 && !referenceName(v[m[g]:m[g+1]], g == 2) {
+		for g := 1; 2*g < len(m); g++ {
+			if a, b := m[2*g], m[2*g+1]; a >= 0 && !referenceName(v[a:b], g) || a >= 0 && g > longForms && !shortReference(v, a, b, m[1]) {
 				return false
 			}
 		}
-		if !plainWords(v[at:m[0]], false) {
-			return false
-		}
+		beside += visible(v[min(at, m[0]):m[0]])
 		at = m[1]
 	}
-	return plainWords(v[at:], false)
+	return refs != nil && beside+visible(v[at:]) <= plainLimit
 }
 
-// plainWord is a word as text and code write it: `token`, `TOKEN`, `apiToken`.
-var plainWord = regexp.MustCompile(`^(?:[A-Za-z]?[a-z]*(?:[A-Z][a-z]{2,})*|[A-Z]+)$`)
+// shortReference reports that a `$name`, `<name>`, `{name}` or `%s` that ends at
+// end is one: it names a credential, and nothing is glued to it.
+func shortReference(v string, a, b, end int) bool {
+	return secretWord.MatchString(v[a:b]) && (end == len(v) || strings.IndexByte(referenceEnd, v[end]) >= 0)
+}
 
-// plainWords reports a text whose runs of letters and digits are words of at
-// most 20 letters or numbers of at most 4 digits. In a name, a word may end in
-// two digits (`token2`).
-func plainWords(s string, name bool) bool {
+// visible counts the characters of a text that are neither blanks nor quotes.
+func visible(s string) int {
+	n := 0
+	for _, r := range s {
+		if !isPySpace(r) && r != '"' && r != '\'' && r != '`' {
+			n++
+		}
+	}
+	return n
+}
+
+// plainWord is a word as code writes it, with at most two digits at its end:
+// `token2`, `TOKEN`, `apiToken`.
+var plainWord = regexp.MustCompile(`^(?:[A-Za-z]?[a-z]*(?:[A-Z][a-z]{2,})*|[A-Z]+)[0-9]{0,2}$|^[0-9]{1,4}$`)
+
+// plainCode reports the end of a line of code: closing punctuation, then words.
+func plainCode(s string) bool {
+	return s == "" || strings.IndexByte(" \t,;)}]", s[0]) >= 0 && plainRuns(s)
+}
+
+// plainRuns reports a text whose runs of letters and digits are plain words of
+// at most 20 characters.
+func plainRuns(s string) bool {
 	for i := 0; i < len(s); i++ {
 		j := i
 		for j < len(s) && isAlnum(s[j]) {
 			j++
 		}
-		word := strings.TrimRight(s[i:j], "0123456789")
-		digits := j - i - len(word)
-		if len(word) > 20 || digits > 4 || word != "" && digits > 0 && !(name && digits <= 2) || !plainWord.MatchString(word) {
+		if j-i > 20 || !plainWord.MatchString(s[i:j]) {
 			return false
 		}
 		i = j
@@ -74,12 +103,27 @@ func plainWords(s string, name bool) bool {
 	return true
 }
 
-// cursorNames are the words before `token` that make it a position in a list.
-var cursorNames = []string{"next", "page", "continuation", "cursor", "sync", "starting"}
+// referenceName reports the name of a reference of form g: words of at most 20
+// letters, and no operator, since what follows one is a default value
+// (`${DB_PASSWORD:-…}`, `{{ a | default('…') }}`).
+func referenceName(name string, g int) bool {
+	if strings.ContainsAny(name, ":=|?+,") || g == 1 && strings.Contains(name, "-") {
+		return false
+	}
+	return plainRuns(name)
+}
+
+// The names of a list cursor and of a CSRF token, whole: one more word names a
+// credential (`FACEBOOK_PAGE_TOKEN`, `CSRF_SECRET_TOKEN`).
+var (
+	cursorName = regexp.MustCompile(`^(?:(?:next|page|continuation|cursor|starting)_)+(?:sync_)?token$`)
+	csrfName   = regexp.MustCompile(`^(?:x_)?[cx]srf_?(?:middleware_?)?token$`)
+)
 
 // handle reports a value whose name says that it is no credential: a cursor, a
 // CSRF token, which is worth nothing without its session, or the UUID that
-// names a document under the bare key `secret`.
+// names a document under the bare key `secret`. A setting (`PAGE_TOKEN`) is
+// never a cursor.
 func handle(name, v string) bool {
 	if len(name) > maxName {
 		return false
@@ -88,8 +132,14 @@ func handle(name, v string) bool {
 	if n == "secret" {
 		return uuidValue.MatchString(v)
 	}
-	return strings.HasSuffix(n, "token") && (strings.Contains(n, "csrf") || strings.Contains(n, "xsrf")) ||
-		endsWithWord(n, "token") && len(n) > 6 && hasEnding(n[:len(n)-6], cursorNames)
+	return csrfName.MatchString(n) || cursorName.MatchString(n) && !upperName(name)
+}
+
+// handleAt is handle for the value s[a:b] and the name before it. In
+// `name:value` the name is a user and the value its password.
+func handleAt(s string, a, b int) bool {
+	name, sep := nameBefore(s, a)
+	return sep != ":" && handle(name, s[a:b])
 }
 
 // guarded reports a span of a redact-v8 row that full-2 leaves readable.
@@ -98,15 +148,15 @@ func guarded(s string, sp span) bool {
 	case "header-credential", "json-secret-object":
 		return onlyReferences(s[sp.a:sp.b])
 	case "json-secret-field", "env-secret-assignment", "cli-flag-secret":
-		return onlyReferences(s[sp.a:sp.b]) || handle(nameBefore(s, sp.a), s[sp.a:sp.b])
+		return onlyReferences(s[sp.a:sp.b]) || handleAt(s, sp.a, sp.b)
 	}
 	return false
 }
 
 const maxSeparator = 24 // the quotes, blanks and signs between a name and its value
 
-// nameBefore is the identifier before the value at a.
-func nameBefore(s string, a int) string {
+// nameBefore is the identifier before the value at a, and what separates them.
+func nameBefore(s string, a int) (name, sep string) {
 	e := a
 	for e > 0 && a-e < maxSeparator && !nameByte(s[e-1]) {
 		e--
@@ -115,7 +165,7 @@ func nameBefore(s string, a int) string {
 	for st > 0 && e-st <= maxName && nameByte(s[st-1]) {
 		st--
 	}
-	return strings.TrimLeft(s[st:e], "-")
+	return strings.TrimLeft(s[st:e], "-"), s[e:a]
 }
 
 // keepSecrets drops the guarded spans.

@@ -30,7 +30,7 @@ type shape struct {
 	id      string
 	body    string
 	needles []string
-	group   int                               // the capture group holding the secret; 0 the whole match
+	group   int                               // the capture group holding the secret, a free value; 0 the whole match, a token format
 	closed  bool                              // the match must not go on into another word character
 	before  func(s string, f int) (int, bool) // for a needle that is not at the start: the match start, or false
 	accept  func(s string, m []int) bool      // a last check on the match
@@ -143,7 +143,8 @@ var shapes = []shape{
 	{id: "url-credentials", body: `@(?:tcp|unix)\(`, needles: []string{"@tcp(", "@unix("}, group: -1, before: dsnPassword},
 	{id: "netrc-password", body: `login\s+\S+\s+(?:account\s+\S+\s+)?password\s+(\S{4,})`, needles: []string{"login"}, group: 1,
 		accept: func(s string, m []int) bool { return password(s[m[2]:m[3]], false, false) }},
-	{id: "pgpass-password", body: `(?::543[23]:|:6432:|:\*:)[^\s:]{1,64}:[^\s:]{1,64}:([^\s:]{4,})`, needles: []string{":5432:", ":5433:", ":6432:", ":*:"}, group: 1, before: anywhere},
+	{id: "pgpass-password", body: `(?::543[23]:|:6432:|:\*:)[^\s:]{1,64}:[^\s:]{1,64}:([^\s:"']{4,})(?:["']|\s*(?:\n|$))`, needles: []string{":5432:", ":5433:", ":6432:", ":*:"}, group: 1, before: anywhere,
+		accept: func(s string, m []int) bool { return password(s[m[2]:m[3]], false, false) }},
 	{id: "openssl-pass", body: `pass:([^\s"']{4,})`, needles: []string{"pass:"}, group: 1, before: func(s string, f int) (int, bool) {
 		return f, strings.Contains(s[max(0, f-10):f], "-pass")
 	}},
@@ -164,7 +165,10 @@ var shapes = []shape{
 	{id: "inngest-key", body: `signkey-(?:prod|test|branch)-` + hexLo + `{32,}`, needles: []string{"signkey-"}},
 	{id: "polar-token", body: `polar_[a-z]{2,4}_[A-Za-z0-9]{32,}`, needles: []string{"polar_"}},
 	{id: "paddle-key", body: `pdl_(?:live|sdbx)_apikey_[A-Za-z0-9_]{40,}`, needles: []string{"pdl_live_", "pdl_sdbx_"}},
-	{id: "mollie-key", body: `(?:live|test)_[A-Za-z0-9]{30}`, needles: []string{"live_", "test_"}, closed: true, before: notInWord, accept: func(s string, m []int) bool { return hasDigit(s[m[0]:m[1]]) && !wordy(s[m[0]+5:m[1]]) }},
+	{id: "mollie-key", body: `(?:live|test)_[A-Za-z0-9]{30}`, needles: []string{"live_", "test_"}, closed: true, before: notInWord, accept: func(s string, m []int) bool {
+		v := s[m[0]+5 : m[1]]
+		return digitRuns(v) > 1 || hasDigit(v) && mixedCase(v)
+	}},
 	{id: "honeycomb-key", body: `hc(?:[abx]ik|amk)_[a-z0-9]{40,}`, needles: []string{"hcaik_", "hcbik_", "hcxik_", "hcamk_"}},
 	{id: "axiom-token", body: `xa[ap]t-[0-9a-f-]{36}`, needles: []string{"xaat-", "xapt-"}},
 	{id: "runpod-key", body: `rpa_[A-Z0-9]{36,}`, needles: []string{"rpa_"}},
@@ -181,17 +185,24 @@ var shapes = []shape{
 	{id: "basic-auth", body: `(?i)basic[ \t]+([A-Za-z0-9+/]{8,}={0,2})`, needles: []string{"basic"}, ci: true, group: 1, accept: func(s string, m []int) bool { return basicCredentials(s[m[2]:m[3]]) }},
 	{id: "sql-password", body: `(?i)identified[ \t]+(?:with[ \t]+\S+[ \t]+)?by[ \t]+(?:password[ \t]+)?["']([^"'\n]{4,})["']`, needles: []string{"identified"}, ci: true, group: 1},
 	{id: "login-call", body: `(?i)(?:connect|connection|login|auth|basic_?auth|basicauthentication|passwordauthentication|passwordcredentials?|userpassword|networkcredential|credentials|pdo|plain|create_?user|authenticate)[ \t]*[=:]?[ \t]*[(\[](?:[^()\[\]"'\n]{0,80},[ \t]*|["'][^"'\n]{0,120}["'],[ \t]*)?["'][^"'\n]{1,80}["'],[ \t]*["']([^"'\n]{6,})["']`,
-		needles: []string{"connect", "login", "auth", "basic", "passwordcredential", "passwordauth", "userpassword", "networkcredential", "credentials", "pdo", "plain", "create", "username"}, ci: true, group: 1,
-		accept: func(s string, m []int) bool { return password(s[m[2]:m[3]], false, true) }},
-	{id: "piped-password", body: `echo[ \t]+(?:-n[ \t]+)?["']?(?:[a-z_][a-z0-9_-]*:)?([^"'\s|]{6,})["']?[ \t]*\|[ \t]*(?:[^|\n]{0,160}--password-stdin|sudo[ \t]+(?:-[A-Za-z]+[ \t]+)*-S|(?:sudo[ \t]+)?passwd[ \t]+--stdin|(?:sudo[ \t]+)?chpasswd|(?:sudo[ \t]+)?cryptsetup|gpg[^|\n]{0,120}--passphrase-fd)`, needles: []string{"echo "}, group: 1},
-	{id: "cli-flag-secret", body: `(?:htpasswd[ \t]+-[A-Za-z]*b[A-Za-z]*[ \t]+(?:-[A-Za-z]+[ \t]+)*\S+[ \t]+\S+|mc (?:alias[ \t]+set|config[ \t]+host[ \t]+add)[ \t]+\S+[ \t]+\S+[ \t]+\S+|rabbitmqctl[ \t]+(?:add_user|change_password)[ \t]+\S+)[ \t]+["']?([^\s"']{4,})`, needles: []string{"htpasswd ", "mc alias", "mc config", "rabbitmqctl "}, group: 1},
-	{id: "cookie-flag", body: ` (?:--cookie|-b)[ \t=]+["']([^"'\n]{16,})["']`, needles: []string{" -b ", " --cookie"}, group: 1, before: curlArgument, accept: func(s string, m []int) bool { return strings.IndexByte(s[m[2]:m[3]], '=') > 0 }},
-	{id: "named-secret", body: `(?i)cl(?:é|e)s?[ \t]+(?:d['’]|de[ \t]+)?(?:api|secr(?:è|e)te|priv(?:é|e)e|acc(?:è|e)s|chiffrement|licence|ma(?:î|i)tre)[^\n:=]{0,24}[:=][ \t]*["'«` + "`" + `]?[ \t]*([^\s"'»` + "`" + `]{12,96})`, needles: []string{"clé", "clÉ", "cle ", "cles "}, ci: true, group: 1, accept: func(s string, m []int) bool { return password(s[m[2]:m[3]], false, false) }},
+		needles: []string{"connect", "login", "auth", "basic", "passwordcredential", "passwordauth", "userpassword", "networkcredential", "credentials", "pdo", "plain", "create"}, ci: true, group: 1,
+		accept: func(s string, m []int) bool {
+			v := s[m[2]:m[3]]
+			return password(v, false, true) && (mixed(v) || !anyCall.MatchString(s[m[0]:m[1]]))
+		}},
+	{id: "piped-password", body: `echo[ \t]+(?:-n[ \t]+)?["']?(?:[a-z_][a-z0-9_-]*:)?([^"'\s|]{6,})["']?[ \t]*\|[ \t]*(?:[^|\n]{0,160}--password-stdin|sudo[ \t]+(?:-[A-Za-z]+[ \t]+)*-S|(?:sudo[ \t]+)?passwd[ \t]+--stdin|(?:sudo[ \t]+)?chpasswd|(?:sudo[ \t]+)?cryptsetup|gpg[^|\n]{0,120}--passphrase-fd)`, needles: []string{"echo"}, group: 1},
+	{id: "cli-flag-secret", body: `(?:htpasswd[ \t]+-[A-Za-z]*b[A-Za-z]*[ \t]+(?:-[A-Za-z]+[ \t]+)*\S+[ \t]+\S+|mc (?:alias[ \t]+set|config[ \t]+host[ \t]+add)[ \t]+\S+[ \t]+\S+[ \t]+\S+|rabbitmqctl[ \t]+(?:add_user|change_password)[ \t]+\S+)[ \t]+["']?([^\s"']{4,})`, needles: []string{"htpasswd", "mc alias", "mc config", "rabbitmqctl"}, group: 1},
+	{id: "cookie-flag", body: ` (?:--cookie|-b)[ \t=]+["']([^"'\n]{16,})["']`, needles: []string{" -b", " --cookie"}, group: 1, before: curlArgument, accept: func(s string, m []int) bool { return strings.IndexByte(s[m[2]:m[3]], '=') > 0 }},
+	{id: "named-secret", body: `(?i)cl(?:é|e)s?[ \t]+(?:d['’]|de[ \t]+)?(?:api|secr(?:è|e)te|priv(?:é|e)e|acc(?:è|e)s|chiffrement|licence|ma(?:î|i)tre)[^\n:=]{0,24}[:=][ \t]*["'«` + "`" + `]?[ \t]*([^\s"'»` + "`" + `]{12,96})`, needles: []string{"clé", "clÉ", "cle ", "cle\t", "cles ", "cles\t"}, ci: true, group: 1, accept: func(s string, m []int) bool { return password(s[m[2]:m[3]], false, false) }},
 	{id: "named-secret", body: `(?i)jeton[^\n:=]{0,24}[:=][ \t]*["'«` + "`" + `]?[ \t]*([^\s"'»` + "`" + `]{12,96})`, needles: []string{"jeton"}, ci: true, group: 1, accept: func(s string, m []int) bool { return password(s[m[2]:m[3]], false, false) }},
 	{id: "jwk-private", body: `"[dk]"\s*:\s*"([A-Za-z0-9_-]{32,})"`, needles: []string{`"d"`, `"k"`}, group: 1, before: func(s string, f int) (int, bool) {
 		return f, strings.Contains(s[max(0, f-2048):min(len(s), f+2048)], `"kty"`)
 	}},
 }
+
+// anyCall is a call whose two arguments are often no user and password:
+// `connect("signal", "slot1a")`.
+var anyCall = regexp.MustCompile(`^(?i:connect|connection|plain|auth)[ \t]*\(`)
 
 var portValue = regexp.MustCompile(`^[0-9]{1,5}(?:[?#&]|$)`) // `://host:8080?mail=a@b`
 
@@ -313,7 +324,7 @@ func (r *Redactor) shapeApply(row *shapeRow) applyFunc {
 			case row.group < 0: // the secret ends where the needle starts
 				b = c
 			}
-			if v := s[a:b]; !exempt(v) && !marked(v) && !o.overlaps(a, b) && !templated(v) {
+			if v := s[a:b]; !exempt(v) && !marked(v) && !o.overlaps(a, b) && (row.group == 0 || !templated(v)) {
 				spans = append(spans, r.captureSpan(a, b, row.id, v))
 			}
 			pos = max(pos, b)
@@ -359,8 +370,16 @@ func (r *Redactor) keyBlockApply(d *document, counts map[string]int) (string, er
 			continue
 		}
 		end := len(s)
-		if next, _ := loc.next(head[1]); next >= 0 { // a block never reaches into the next one (P4)
-			end = armourStart(s, next, head[1])
+		for { // a block never reaches into the next one (P4)
+			next, which := loc.next(head[1])
+			if next < 0 {
+				break
+			}
+			if at := armourStart(s, next, head[1]); matchAt(scanKeyBlock.anchored(), s, at) != nil {
+				end = at
+				break
+			}
+			loc.skipCandidate(which) // a comment that names an armour
 		}
 		if m := findBounded(keyBlockEnd, s, head[1], end); m != nil {
 			end = m[1]

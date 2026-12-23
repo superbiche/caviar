@@ -49,13 +49,17 @@ func (w *witness) write(re *syntax.Regexp) {
 				return
 			}
 		}
-		for c := byte(' '); c < 0x7f; c++ {
-			if in(c) {
-				w.out = append(w.out, c)
-				return
+		var others []byte
+		for c := byte('\t'); c < 0x7f; c++ {
+			if in(c) && (c == '\t' || c >= ' ') {
+				others = append(others, c)
 			}
 		}
-		w.out = append(w.out, string(re.Rune[0])...)
+		if len(others) == 0 {
+			w.out = append(w.out, string(re.Rune[0])...)
+			return
+		}
+		w.out = append(w.out, others[w.rng.Intn(len(others))])
 	case syntax.OpConcat:
 		for _, sub := range re.Sub {
 			w.write(sub)
@@ -94,7 +98,7 @@ var shapePrefix = map[string]string{
 // and checks that the profile hides them, whichever alternative they use. It
 // fails when a needle misses an alternative, or an edge refuses the format.
 func TestEveryShapeCatchesItsOwnTexts(t *testing.T) {
-	r := extended(t)
+	r, full := extended(t), New([]byte("0123456789abcdef"))
 	rng := rand.New(rand.NewSource(7))
 	for i := range shapeRows {
 		row := &shapeRows[i]
@@ -144,7 +148,10 @@ func TestEveryShapeCatchesItsOwnTexts(t *testing.T) {
 			}
 			text := lead + body + "\nend"
 			at := len(lead)
-			if m := matchAt(row.scan.anchored(), text, at); row.accept != nil && row.id != "openssl-pass" && (m == nil || !row.accept(text, m)) || exempt(secret) || templated(secret) {
+			if row.group != 0 && v8String(t, full, text) != text {
+				continue // a row of full-1 was there first
+			}
+			if m := matchAt(row.scan.anchored(), text, at); row.accept != nil && row.id != "openssl-pass" && (m == nil || !row.accept(text, m)) || exempt(secret) || row.group != 0 && templated(secret) {
 				continue
 			}
 			seen++
@@ -156,6 +163,40 @@ func TestEveryShapeCatchesItsOwnTexts(t *testing.T) {
 		}
 		if seen == 0 {
 			t.Errorf("%s (%.40s): no text accepted", row.id, row.body)
+		}
+	}
+}
+
+// TestEveryTextOfARowHoldsItsNeedle writes random texts from each row's regex:
+// the index finds a needle of the row in all of them. The needles are written
+// by hand beside the regexes, and a row that misses one is silent.
+func TestEveryTextOfARowHoldsItsNeedle(t *testing.T) {
+	rng := rand.New(rand.NewSource(13))
+	for _, ru := range extended(t).table {
+		var body string
+		switch l := ru.locator().(type) {
+		case *candidateScan:
+			if l == scanNames || l == scanCommands {
+				continue // no regex: the needles are the row
+			}
+			body = l.anchored().String()
+		case *prefixScan:
+			body = l.re().String()
+		}
+		re, err := syntax.Parse(body, syntax.Perl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 400 {
+			w := witness{rng: rng}
+			w.write(re)
+			d := newDocument(allNeedles(), string(w.out))
+			absent := ru.locator().absent(d)
+			d.release()
+			if absent {
+				t.Errorf("%s: no needle in %q", ru.id, w.out)
+				break
+			}
 		}
 	}
 }
@@ -178,7 +219,7 @@ var namedPlaces = []string{
 	"<name>db_pass</name><value>§</value>", `<string name="smtp_pass">§</string>`, "- name: DB_PASS\n  value: §", `{"name":"DB_PASS","value":"§"}`, `"DB_PASS=§",`,
 	"| db_pass | § |", "db_pass\t§", "|smtppassword|§|", "(db_pass=§)", `x\npwd=§`, "The passphrase is §", "Le mot de passe est §", "Mot de passe : §", "mot de passe: `§`", "ALTER ROLE app PASSWORD '§';",
 	"API key: §", "Secret access key: §§", "const pass = process.env.DB_PASS || '§';", `var dbPass string = "§"`, `client.setPassphrase("§")`, "ENV DB_PASS §", "requirepass §",
-	"passphrase: |\n  §\n", "https://x.io/cb?db_pass=§&x=1", "--db-pass §", "--db-pass=§", "clé API : §", "jeton : §", "DB_PASS_2=§", "PASSWORD_CONFIRMATION=§",
+	"passphrase: |\n  §\n", "cle\tapi: §", "The passphrase is §!", "curl -uadmin:§ https://x.io", "redis-cli -a'§' ping", "mongosh --host x -p§ db", "app_pat: §", "wp_page_token => '§',", "https://x.io/cb?db_pass=§&x=1", "--db-pass §", "--db-pass=§", "clé API : §", "jeton : §", "DB_PASS_2=§", "PASSWORD_CONFIRMATION=§",
 	"curl -u admin:§ https://x.io", "curl -sS --user admin:§ https://x.io", "sshpass -p § ssh root@x", "sshpass -p'§' ssh root@x", "redis-cli -h x -a § ping", "docker login -u a -p § r.io",
 	"mongosh --host x -p § db", "ldapsearch -x -D cn=a -w § -b dc=x", "smbclient -U a%§ //x/y", "machine x.io login bot password §", "machine x.io\n  login bot\n  password §\n",
 	"db.x.io:5432:app:app:§", "openssl rsa -in k -passin pass:§", "app:§@tcp(db:3306)/x", "htpasswd -b f admin §", "mc alias set s3 http://x admin §", "echo § | docker login --password-stdin",
@@ -223,6 +264,18 @@ func TestNamedPlaces(t *testing.T) {
 	}
 }
 
+// TestSimplePasswords: in the places that only hold a password, a simple one
+// goes too.
+func TestSimplePasswords(t *testing.T) {
+	r := extended(t)
+	for _, text := range []string{"requests.get(url, auth=(\"admin\", \"§2022\"))", "client.login(\"admin\", \"§2022\")", "curl -uadmin:§ https://x.io", "curl -u admin:§ https://x.io", "redis-cli -a'§' ping", "redis-cli -a § ping", "DB_PASS=§", "The passphrase is k7q2§9x4", "The passphrase is H§2x", "unzip -P§2x a.zip"} {
+		in := strings.ReplaceAll(text, "§", "hunterhunt")
+		if out := v8String(t, r, in); strings.Contains(out, "hunt") {
+			t.Errorf("readable: %q -> %q", in, out)
+		}
+	}
+}
+
 // TestNamedPlacesKeepOrdinaryText: names that hold no credential, and
 // credential names whose value is a word, a reference, a path or code.
 func TestNamedPlacesKeepOrdinaryText(t *testing.T) {
@@ -237,10 +290,14 @@ func TestNamedPlacesKeepOrdinaryText(t *testing.T) {
 		"pass: 2026-12-23T10:00:00Z", "PASS: TestRedaction_Case12", "PASS internal/redact2 0.312s", "--- PASS: TestX (0.01s)", "bypass=Ab12cd34ef56",
 		"compass: heading-2026-north", "passenger: AB12CD34EF", "tokens: 123456789", "The password is stored in the vault", "The token is expired", "Le mot de passe est obligatoire",
 		"if password == other.password2 {", "password !== confirm2026", "std::pass::Manager2", "keyboard: azerty-2026-fr", "monkey=Ab12cd34ef56gh78", "ENCRYPTION_KEY=changeme", "encryption_key: aes-256-gcm",
-		"api_key_id: " + uuid, "signing_key_file: keys/signing-2026.pem", "salt rounds: 12", "mnemonic: the quick brown fox", "auth_key: k7Kc****Q2ab", "**DB_PASS** = **k7Kc2ab9Q2**", "db_pass: *default_pass1", "docker login -p \"$TOKEN\"", "curl -u \"$USER:$PASS\" https://x.io",
+		"api_key_id: " + uuid, "signing_key_file: keys/signing-2026.pem", "salt rounds: 12", "mnemonic: the quick brown fox", "auth_key: k7Kc****Q2ab", "**DB_PASS** = **k7Kc2ab9Q2**", "db_pass: *default_pass1",
+		"The password is invalid!", "The token was expired!", "The token is sha256sum", "The token is oauth2client.", "root:*:0:0:System2 Administrator:/var/root:/bin/sh", "postgres:5432:app:error:timeout", "redis:*:0:0:Redis2b:/var/lib/redis:/bin/false",
+		`connect("signal", "slot1a")`, `plain("format", "iso8601utc")`, `auth("role", "oauth2client")`, `regex_pat = "^[A-Za-z0-9]+$"`, `render_pass = "v2beta10"`, `shader_pass = "shadow2x"`,
+		"redis-cli -askpass2", "mongo -prefer-secondary", "cqlsh -protocol-version=4", "sqlcmd -Password", "rabbitmqadmin -port=15672", "curl --user-agent=MyApp:v2beta1 https://x.io", "mongo -u admin -p --authenticationDatabase admin", "curl --negotiate -u : https://x.io",
+		"docker run --name mongo -p 27017:27017 mongo", "docker run --name mongo -p 127.0.0.1:27017:27017/tcp mongo", "docker login -p \"$TOKEN\"", "curl -u \"$USER:$PASS\" https://x.io",
 		"curl -u admin https://x.io", "redis-cli -a $REDIS_PASS ping", "ssh -p 2222222 host", "basic YWJjZGVmZ2hpamts", "Basic authentication", "IDENTIFIED BY '%s'", "login(\"user\", \"name\")",
 		"https://api.x.io:8443?mail=a@b.c", "see https://user-documentation-pages@x.io", "echo aaaaaa | sha256sum", "pass:deliverables", "commit 9f3c2b1a7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a", "key-value-store-2026", "SG.ordinary.text",
-		"| next_token | " + token + " |", "| pad_token | " + token + " |", "tenant_key: " + uuid, "tenant_key: user-profile-settings-12", "passphrase: region=Ab12cd34ef", "DB_PASS=secret2::Value", "DB_PASS=2026-12-23T10:00:00Z",
+		"| next_token | " + token + " |", "| pad_token | " + token + " |", "tenant_key: " + uuid, "tenant_key: user-profile-settings-12", "test_ReplicationControllerManager12", "passphrase: region=Ab12cd34ef", "DB_PASS=secret2::Value", "DB_PASS=2026-12-23T10:00:00Z",
 		"DB_PASS=smtp-pass1.txt", "PASS: 3f9a2b1c", "pass: 3f9a2b1c", `mnemonic: "the quick brown fox jumps"`, "DB_PASS == Ab12cd34ef", "DB_PASS==Ab12cd34ef", "DB_PASS=process.env.DB_PASS2", "dbPass: process.env.DB_PASS!", "smtpPass = process.env.SMTP_PASS!;", "DB_PASS=a2||null", "DB_PASS=DB_PASS2??fallback", "x-goog-credential=svc2%40proj.iam.gserviceaccount.com%2F20261008", "USER:PASSWORD@tcp(db:3306)/x", "passphrase=~Ab12cd34ef", "DB_PASS=required|string|min:12", "IDENTIFIED BY '%(db_password)s'", "IDENTIFIED BY '<%= db_pass1 %>'", "passphrase =~ Ab12cd34ef", "getPassphrase(\"k7Kc2ab9Q2\")",
 		"db_pass=" + strings.Repeat("A1b2", 80), "influx -precision rfc3339ab12", "sshpass -p /run/secrets/pass1 ssh a@b", "curl https://x.io; sort -u app:Ab12cd34ef", "curl https://x.io\nsort -u app:Ab12cd34ef",
 		"key-" + synth(5, 33, "0123456789abcdef"), synth(6, 33, "0123456789abcdef") + "-us12", "IDENTIFIED BY '${DB_PASSWORD}'", strings.Repeat("a1", 60) + "_db_pass=k7Kc2ab9Q2",
@@ -259,6 +316,7 @@ func TestKeyBlockEnds(t *testing.T) {
 	body := synth(8, 64, cAlnum)
 	for in, want := range map[string]string{
 		"a\n-----BEGIN PGP PRIVATE KEY BLOCK-----\n" + body + "\n-----BEGIN PGP PRIVATE KEY BLOCK-----\n" + body + "\n-----END PGP PRIVATE KEY BLOCK-----\nb": "a\n§§\nb",
+		"-----BEGIN PGP PRIVATE KEY BLOCK-----\nComment: BEGIN SSH2 note\n" + body + "\n-----END PGP PRIVATE KEY BLOCK-----\nb":                               "§\nb",
 		"Public-Lines: 1\nPrivate-Lines: 1\n" + body + "\nPrivate-MAC: 00":                                                                                    "Public-Lines: 1\n§Private-MAC: 00",
 	} {
 		if got := markerRe.ReplaceAllString(v8String(t, r, in), "§"); got != want {

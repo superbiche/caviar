@@ -46,7 +46,7 @@ var scanNames = newCandidateScan(candidateSpec{body: `(?i)[a-z]`, ci: true, need
 // at the end of the name.
 var strongNames = []string{"password", "passwd", "passphrase", "passcode", "passwort", "kennwort", "contrasena", "pass", "pwd", "mdp", "mot_de_passe", "motdepasse",
 	"secret", "token", "apikey", "api_key", "access_key", "accesskey", "secret_key", "secretkey", "private_key", "privatekey", "master_key", "masterkey",
-	"preshared_key", "psk", "credential", "credentials", "jwt", "bearer", "rootpw", "bindpw", "pw", "pat", "encryption_key", "signing_key", "account_key", "shared_access_key", "auth_key", "authkey", "license_key"}
+	"preshared_key", "psk", "credential", "credentials", "jwt", "bearer", "rootpw", "bindpw", "pw", "encryption_key", "signing_key", "account_key", "shared_access_key", "auth_key", "authkey", "license_key"}
 
 // gluedNames also count at the end of a longer word (`smtppassword`).
 var gluedNames = []string{"password", "passwd", "passphrase", "apikey", "secretkey", "privatekey", "accesskey", "authtoken", "clientsecret", "accesstoken"}
@@ -54,8 +54,12 @@ var gluedNames = []string{"password", "passwd", "passphrase", "apikey", "secretk
 // passHolders are the words `pass` and `pwd` are glued to (`dbpass`, never `bypass`).
 var passHolders = []string{"db", "user", "root", "admin", "smtp", "mail", "imap", "ftp", "sql", "pg", "redis", "store", "key", "require", "my", "http", "proxy", "ldap", "bind", "app", "login", "auth", "ssh", "rcon", "web", "database", "master", "old", "new"}
 
-// notTokens are words before `token` that make it a piece of text or a cursor.
-var notTokens = []string{"next", "page", "continuation", "sync", "starting", "csrf", "xsrf", "pad", "eos", "bos", "unk", "sep", "mask", "cls", "stop", "start", "end", "special", "max", "min", "num", "total", "per", "last", "first", "cancel", "cancellation", "cursor", "first_token", "current", "image", "audio", "text", "prompt", "completion", "input", "output"}
+// notTokens are words before `token` that make it a piece of text (a cursor and a
+// CSRF token: handle, guards.go).
+var notTokens = []string{"pad", "eos", "bos", "unk", "sep", "mask", "cls", "stop", "start", "end", "special", "max", "min", "num", "total", "per", "last", "first", "cancel", "cancellation", "first_token", "current", "image", "audio", "text", "prompt", "completion", "input", "output"}
+
+// notPasses are words before `pass` that make it one run over some work.
+var notPasses = []string{"render", "shader", "shadow", "geometry", "lighting", "light", "compute", "depth", "color", "blur", "bloom", "post", "forward", "deferred", "compiler", "optimization", "opt", "first", "second", "third", "final", "multi", "single", "two", "one", "boarding", "bus", "ski", "season"}
 
 // notSecretKeys are words before `key` that make it an identifier.
 var notSecretKeys = []string{"public", "pub", "primary", "foreign", "partition", "sort", "cache", "object", "s3", "hash", "range", "map", "json", "group", "row", "index", "unique", "i18n", "translation", "trans", "lang", "label", "routing", "message", "event", "composite", "idempotency", "dedupe", "deduplication", "dedup", "lookup", "registry", "host", "known", "hot", "short", "shortcut", "react", "query", "lock", "queue", "column", "col", "field", "table", "db", "entity", "parent", "child", "node", "metric", "tag", "config", "setting", "settings", "option", "param", "header", "attr", "attribute", "property", "prop", "item", "record", "document", "doc", "file", "path", "storage", "bucket", "redis", "memcache", "memo", "session", "state", "store", "sorting", "order", "filter", "search_results", "surrogate", "natural", "business", "job", "task", "issue", "project", "jira", "ticket", "space", "license_plate", "arrow", "enter", "escape", "any", "press", "which", "error", "log", "trace", "span", "context", "locale", "resource", "dictionary", "dict", "enum", "test_case", "commit", "build", "artifact", "image", "layer", "asset", "content", "version", "release", "component", "ssh", "host_key", "restore", "finding", "claim", "topic", "subscription_topic", "feature", "flag", "experiment", "thread", "conversation", "request", "client_request", "dns", "zone", "site", "recaptcha_site", "publishable", "pk", "websocket", "socket", "kms", "gpg", "pgp", "signing_public", "id", "answer"}
@@ -123,6 +127,9 @@ func classifyName(raw string) nameKind {
 	if endsWithWord(name, "token") && len(name) > 6 && hasEnding(name[:len(name)-6], notTokens) {
 		return nameNone
 	}
+	if endsWithWord(name, "pass") && len(name) > 5 && hasEnding(name[:len(name)-5], notPasses) {
+		return nameNone
+	}
 	if hasEnding(name, strongNames) {
 		return nameStrong
 	}
@@ -142,7 +149,7 @@ func classifyName(raw string) nameKind {
 		}
 	}
 	switch last {
-	case "salt", "pepper", "dsn", "auth":
+	case "salt", "pepper", "dsn", "auth", "pat": // `regex_pat` is a pattern
 		return nameWeak
 	case "mnemonic", "seedphrase":
 		return nameWords
@@ -268,6 +275,34 @@ func password(v string, loose, quoted bool) bool {
 	return !wordy(v)
 }
 
+// mixed reports a value that no name of a format or of a version looks like
+// (`sha256sum`, `iso8601`): three classes of characters, or digits in two places.
+func mixed(v string) bool {
+	runs, lower, upper, symbol := digitRuns(v), 0, 0, 0
+	for i := 0; i < len(v); i++ {
+		switch c := v[i]; {
+		case c >= '0' && c <= '9':
+		case c >= 'a' && c <= 'z':
+			lower = 1
+		case c >= 'A' && c <= 'Z':
+			upper = 1
+		case strings.IndexByte("-_./: ", c) < 0:
+			symbol = 1
+		}
+	}
+	return runs > 1 || min(runs, 1)+lower+upper+symbol > 2
+}
+
+func digitRuns(v string) int {
+	n := 0
+	for i := 0; i < len(v); i++ {
+		if v[i] >= '0' && v[i] <= '9' && (i == 0 || v[i-1] < '0' || v[i-1] > '9') {
+			n++
+		}
+	}
+	return n
+}
+
 // led reports a value that is itself a `name=value`: the inner name decides.
 func led(v string) bool {
 	i, joined := 0, false
@@ -317,6 +352,7 @@ var (
 
 type place struct {
 	vs     int  // where the value starts, its quote included
+	prose  bool // the value is a word of a sentence
 	quoted bool // only a quoted value counts there
 	table  bool // the value is a table cell
 	loose  bool // a configuration line
@@ -392,7 +428,7 @@ func valuePlace(s string, rs, re int) (place, bool) {
 		return place{vs: m[1], table: true}, true
 	}
 	if m := matchAt(proseSep, rest, 0); m != nil {
-		return place{vs: i + m[1]}, true
+		return place{vs: i + m[1], prose: true}, true
 	}
 	if rest[0] == ' ' || rest[0] == '\t' {
 		vs := blankEnd(s, i)
@@ -546,7 +582,11 @@ func (r *Redactor) namedApply(d *document, counts map[string]int) (string, error
 			continue
 		}
 		v := s[a:b]
-		if r.namedValue(kind, s[rs:re], v, p.loose, quoted) && !o.overlaps(a, b) {
+		if p.prose && !quoted {
+			v = strings.TrimRight(v, "!?.")
+			b = a + len(v)
+		}
+		if r.namedValue(kind, s[rs:re], v, p.loose, quoted) && (!p.prose || kind == nameWords || mixed(v)) && !o.overlaps(a, b) {
 			spans = append(spans, r.captureSpan(a, b, "named-secret", v))
 			pos = max(pos, b)
 		}
@@ -622,14 +662,13 @@ type commandFlag struct {
 	command string
 	flags   string // the letters of the flags
 	user    byte   // the flag takes `user<sep>password`
-	spaced  bool   // the value is a separate argument only
 }
 
 var commandFlags = []commandFlag{
-	{"curl", "uU", ':', false}, {"wget", "", 0, false}, {"sshpass", "p", 0, false}, {"redis-cli", "a", 0, false},
-	{"docker login", "p", 0, false}, {"podman login", "p", 0, false}, {"registry login", "p", 0, false}, {"nerdctl login", "p", 0, false}, {"az login", "p", 0, false},
-	{"mongo", "p", 0, false}, {"sqlcmd", "P", 0, false}, {"cqlsh", "p", 0, false}, {"ldapsearch", "w", 0, false}, {"ldapmodify", "w", 0, false}, {"ldapadd", "w", 0, false}, {"ldapwhoami", "w", 0, false},
-	{"mosquitto_", "P", 0, false}, {"smbclient", "U", '%', false}, {"rabbitmqadmin", "p", 0, false}, {"clickhouse-client", "", 0, false}, {"influx", "p", 0, true}, {"ftp", "u", ',', true}, {"httpie", "a", ':', true}, {"http ", "a", ':', true}, {"unzip", "P", 0, true},
+	{"curl", "uU", ':'}, {"sshpass", "p", 0}, {"redis-cli", "a", 0},
+	{"docker login", "p", 0}, {"podman login", "p", 0}, {"registry login", "p", 0}, {"nerdctl login", "p", 0}, {"az login", "p", 0},
+	{"mongo", "p", 0}, {"sqlcmd", "P", 0}, {"cqlsh", "p", 0}, {"ldapsearch", "w", 0}, {"ldapmodify", "w", 0}, {"ldapadd", "w", 0}, {"ldapwhoami", "w", 0},
+	{"mosquitto_", "P", 0}, {"smbclient", "U", '%'}, {"rabbitmqadmin", "p", 0}, {"influx", "p", 0}, {"ftp", "u", ','}, {"httpie", "a", ':'}, {"http ", "a", ':'}, {"unzip", "P", 0},
 }
 
 var scanCommands = func() *candidateScan {
@@ -639,6 +678,8 @@ var scanCommands = func() *candidateScan {
 	}
 	return newCandidateScan(candidateSpec{body: `[a-z]`, needles: needles, wordStart: true})
 }()
+
+var portMapping = regexp.MustCompile(`^(?:[0-9.]+:)?[0-9-]+:[0-9-]+(?:/[a-z]+)?$`) // `docker run --name mongo -p 27017:27017`
 
 const maxCommand = 1024 // how far a flag is looked for after its command
 
@@ -672,17 +713,17 @@ func (r *Redactor) commandApply(d *document, counts map[string]int) (string, err
 					vs = i + 3
 				} else if cmd.user != 0 {
 					for _, long := range []string{"--user", "--proxy-user", "--auth"} {
-						if strings.HasPrefix(s[i+1:], long) {
-							vs = i + 1 + len(long)
+						if e := i + 1 + len(long); strings.HasPrefix(s[i+1:], long) && e < end && strings.IndexByte(" \t=", s[e]) >= 0 { // not `--user-agent`
+							vs = e
 						}
 					}
 				}
 				if vs > 0 && vs < end {
-					spaced := s[vs] == ' ' || s[vs] == '='
+					spaced := strings.IndexByte(" \t=", s[vs]) >= 0
 					if spaced {
 						vs++
 					}
-					if a, b, _, ok := valueAt(s, place{vs: vs, loose: true}, false); ok && (spaced || !cmd.spaced) {
+					if a, b, quoted, ok := valueAt(s, place{vs: vs, loose: true}, false); ok {
 						if cmd.user != 0 {
 							j := strings.IndexByte(s[a:b], cmd.user)
 							if j < 0 {
@@ -691,7 +732,7 @@ func (r *Redactor) commandApply(d *document, counts map[string]int) (string, err
 							}
 							a += j + 1
 						}
-						if v := s[a:b]; runeLen(v) >= 6 && !exempt(v) && !marked(v) && !templated(v) && !o.overlaps(a, b) && !assignNumeric.MatchString(v) && strings.Trim(v, "0123456789") != "" && !pathValue.MatchString(v) {
+						if v := s[a:b]; runeLen(v) >= 6 && (spaced && v[0] != '-' || quoted || cmd.user != 0 || password(v, false, false)) && !exempt(v) && !marked(v) && !templated(v) && !o.overlaps(a, b) && !assignNumeric.MatchString(v) && strings.Trim(v, "0123456789") != "" && !portMapping.MatchString(v) && !pathValue.MatchString(v) {
 							spans = append(spans, r.captureSpan(a, b, "cli-flag-secret", v))
 						}
 						i, pos = b, max(pos, b)

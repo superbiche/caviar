@@ -1621,7 +1621,7 @@ func (r *Redactor) applyRegex(ru *rule, d *document, counts map[string]int) stri
 			}
 			secret := s[gs:ge]
 			if runeLen(secret) < ru.floor || exempt(secret) || marked(secret) || o.overlaps(loc[0], loc[1]) ||
-				r.extended && ru.id == "bare-bearer-token" && handle(nameBefore(s, gs), secret) { // `--starting-token v`
+				r.extended && ru.id == "bare-bearer-token" && handleAt(s, gs, ge) { // `--starting-token v`
 				continue
 			}
 			counts[ru.id]++
@@ -1783,7 +1783,7 @@ func (r *Redactor) walk(v any, counts map[string]int, underSecretKey bool, depth
 				out[nk] = res
 				continue
 			}
-			if sv, ok := val.(string); ok && underSecretKey && !safeObjectKeys[lk] {
+			if sv, ok := val.(string); ok && underSecretKey && !safeObjectKeys[lk] && !(r.extended && onlyReferences(sv)) {
 				w, err := r.whole(sv, "json-secret-object", counts)
 				if err != nil {
 					return nil, err
