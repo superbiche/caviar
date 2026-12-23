@@ -8,8 +8,8 @@
   of the rules. `full-1` goes from 33 to 148 rules and `fast-1` from 21 to 125.
   - Both profiles mask more than 100 further token formats: cloud, AI, source
     control, chat, payment, mail, monitoring and database vendors, and webhook
-    URLs. Formats and tests come from the documentation of the vendors and from
-    MIT sources, with their notices in `docs/THIRD-PARTY-NOTICES.md`.
+    URLs. The formats are the ones that the vendors make public. No row is copied
+    from another scanner.
   - `full-1` also masks PGP, SSH2 and PuTTY private keys, private JWKs and
     password hashes; the short password flags of about 40 commands (`curl -u`,
     `redis-cli -a`, `sshpass -p`), also when the shell glues a quoted password to
