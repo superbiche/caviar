@@ -358,24 +358,21 @@ class ClientTests(unittest.TestCase):
                 self.assertIsNone(client._proc)
 
     def test_close_cancels_and_prevents_reuse(self):
-        client = Client(KEY)
+        client = Client(KEY, timeout=CALL)
         client.string("ordinary sentence")
         old = client._proc
+        # A stopped worker cannot answer: only close() can end the call early.
         os.kill(old.pid, signal.SIGSTOP)
-        result = []
-        def blocked():
-            try:
-                client.string("ordinary sentence")
-            except CaviarError as exc:
-                result.append(exc.code)
-        thread = threading.Thread(target=blocked)
-        thread.start()
-        time.sleep(0.03)
-        client.close()
-        thread.join(2)
-        self.assertFalse(thread.is_alive())
-        self.assertEqual(len(result), 1)
-        self.assertIsNotNone(old.poll())
+        pause = Pause("select", selectors.EVENT_READ)
+        pause.resume.set()  # report the wait for the reply, do not hold it
+        with pause.patch():
+            thread, outcome = self.start_call(client)
+            self.assertTrue(pause.reached.wait(GUARD))
+            client.close()
+            thread.join(GUARD)
+        self.assertFalse(thread.is_alive(), "close did not wake the call")
+        self.assertEqual(outcome, ["closed"])
+        self.assert_disposed(old)
         self.assert_code("closed", lambda: client.string("ordinary sentence"))
 
     def test_close_wakes_a_call_about_to_wait(self):

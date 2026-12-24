@@ -4,12 +4,37 @@
 import hashlib
 import time
 import unittest
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tempfile
 
-from caviar_redact import Client, Pool, IncidentWriter
+from caviar_redact import CaviarError, Client, Pool, IncidentWriter
 from scripts.serve_harness import ServeHarness
+
+
+@contextmanager
+def ready_service():
+    """A harness whose service answers, however slowly the host starts it.
+
+    A health call fails while the socket does not listen yet and when a cold
+    start outlasts its 3 s cap. The service exits when its start outlasts its own
+    2 s limit: like a deployment, start it again. The guard stops a hung test."""
+    guard=time.monotonic()+60
+    while True:
+        with ServeHarness() as harness:
+            ready=False
+            while not ready and harness.process.poll() is None:
+                try:
+                    with Client.from_socket(harness.socket_path) as client:client.health()
+                    ready=True
+                except CaviarError as error:
+                    if error.code!="unavailable" or time.monotonic()>=guard:raise
+                    time.sleep(.01)
+            if ready:
+                yield harness
+                return
+        if time.monotonic()>=guard:raise RuntimeError("scratch service does not start")
 
 
 class RealServeTests(unittest.TestCase):
@@ -261,13 +286,17 @@ if(written===null)process.exitCode=1;
     def test_deadline_kills_only_stalled_scratch_worker_then_replaces(self):
         import os
         import signal
-        from caviar_redact import CaviarError
-        with ServeHarness() as harness, Client.from_socket(harness.socket_path, timeout=.2) as client:
-            client.health()
+        # Only the stalled call has a short deadline. The guards below stop a hung
+        # test; no other step is timed, since a loaded host delays them all (#2394).
+        with ready_service() as harness, Client.from_socket(harness.socket_path) as client:
+            client.string("ordinary before the stall")
             parent=harness.process.pid
             def children():
                 return sorted({int(pid) for path in Path(f"/proc/{parent}/task").glob("*/children")
                                for pid in path.read_text().split()})
+            def stopped(pid):
+                return all(path.read_text().rpartition(")")[2].split()[0]=="T"
+                           for path in Path(f"/proc/{pid}/task").glob("*/stat"))
             pids=children()
             self.assertEqual(len(pids),2)
             handles=[]
@@ -277,9 +306,23 @@ if(written===null)process.exitCode=1;
                     handle=os.pidfd_open(pid)
                     handles.append(handle)
                     signal.pidfd_send_signal(handle,signal.SIGSTOP)
+                # A stop takes effect when the worker is next scheduled. Until
+                # then it can still answer, and the call would rightly succeed.
+                guard=time.monotonic()+60
+                while not all(map(stopped,pids)) and time.monotonic()<guard:time.sleep(.001)
+                self.assertTrue(all(map(stopped,pids)),"workers did not stop")
+                began=time.monotonic()
                 with self.assertRaises(CaviarError) as caught:
-                    client.string("ordinary stalled call")
+                    client.string("ordinary stalled call",deadline=began+2)
                 self.assertEqual(caught.exception.code,"deadline")
+                # The server reports its own 5 s execution cap with the same code.
+                self.assertLess(time.monotonic()-began,5,"the call's deadline did not end it")
+                # The server's budget starts when it reads the request, so it can
+                # end after the client's. Resumed before that, the worker would
+                # answer in time and rightly be kept.
+                guard=time.monotonic()+60
+                while not set(pids)-set(children()) and time.monotonic()<guard:time.sleep(.001)
+                self.assertEqual(len(set(pids)-set(children())),1,"not exactly one stalled worker killed")
             finally:
                 for handle in handles:
                     try:
@@ -291,8 +334,8 @@ if(written===null)process.exitCode=1;
                 # A resumed live sibling is already available: no caller retry.
                 actual=client.string("ordinary after replacement")
                 self.assertEqual(actual,("ordinary after replacement",[]))
-            cutoff=time.monotonic()+1.25
-            while time.monotonic()<cutoff:
+            guard=time.monotonic()+60
+            while time.monotonic()<guard:
                 current=children()
                 if len(current)==2 and len(set(pids)-set(current))==1:break
                 time.sleep(.01) # replacement is supervisor-owned, not filter-triggered
