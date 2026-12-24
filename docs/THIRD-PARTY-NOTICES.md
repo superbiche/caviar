@@ -1,10 +1,12 @@
 # Third-party notices
 
-The wheel embeds a static worker built with the Go runtime and standard
-library. Their Go Authors license follows. Caviar source is MIT;
-this notice preserves the independently licensed runtime components.
-No Python interpreter, TruffleHog executable or external encoding library
-is distributed in the wheel.
+This file ships in the Python wheel and in the npm package. Both embed the same
+static worker; the wheel also embeds the engine as a shared library. The worker
+and the library are built with the Go runtime and standard library. Their Go
+Authors license follows. Caviar source is MIT; this notice preserves the
+independently licensed runtime components. No Python interpreter, Node runtime,
+TruffleHog executable or external encoding library is distributed in either
+package.
 
 ```text
 Copyright 2009 The Go Authors.
@@ -42,7 +44,7 @@ The worker uses github.com/coreos/go-systemd/v22 v22.7.0 for systemd
 activation and readiness notification. Copyright 2014 Docker, Inc.
 Copyright 2015-2018 CoreOS, Inc. Licensed
 under the Apache License, Version 2.0. A copy of that license is included
-below.
+below, and the upstream NOTICE follows in its own section.
 
 ```text
 Apache License
@@ -239,6 +241,19 @@ third-party archives.
 
 ```
 
+## go-systemd NOTICE
+
+Upstream go-systemd NOTICE (preserved verbatim):
+
+```text
+CoreOS Project
+Copyright 2018 CoreOS, Inc
+
+This product includes software developed at CoreOS, Inc.
+(http://www.coreos.com/).
+
+```
+
 ## golang.org/x/sys
 
 The worker uses golang.org/x/sys v0.44.0 (Go Authors, BSD-3-Clause).
@@ -274,23 +289,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ```
 
-Upstream go-systemd NOTICE (preserved verbatim):
-
-```text
-CoreOS Project
-Copyright 2018 CoreOS, Inc
-
-This product includes software developed at CoreOS, Inc.
-(http://www.coreos.com/).
-
-```
-
 ## Betterleaks v1.10.1 (rule-shape cross-check only)
 
 github.com/betterleaks/betterleaks, `config/betterleaks.toml`, MIT License,
 Copyright (c) 2026 Zachary Rice. No code or rule text is copied or embedded in
-the wheel. The redact-v8 rows, still in redact-v10, for Cloudflare `cf[ua]t_` tokens, Gemini `AQ.` keys and
+the wheel or the npm package. The redact-v8 rows, still in redact-v10, for Cloudflare `cf[ua]t_` tokens, Gemini `AQ.` keys and
 the legacy GitLab `glcbt-` job-token form were derived by reading the shapes it
 documents (prefix, length, charset) and generalized; the `cfast_`, stateless
 `ghs_`, GitLab JWT job-token and `antiphon_cap_` shapes come from other sources.
-The MIT permission notice is retained here as attribution.
+This entry is an attribution. The MIT License requires its permission notice in
+copies or substantial portions of the software; neither package contains any, so
+that notice is not reproduced here.
