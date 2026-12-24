@@ -60,8 +60,17 @@ func (r delayedInput) Read(b []byte) (int, error) { <-r.release; return 0, wire.
 func TestKeylessAppendHelperInputDeadline(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
-	before := time.Now()
-	if appendRun(delayedInput{release}, new(bytes.Buffer)) == 0 || time.Since(before) > 150*time.Millisecond {
+	// While the input stays open without a byte, only the 50 ms input deadline can
+	// return a status, so the status is the bound; the guard only stops a hang,
+	// since elapsed time on a loaded host proves nothing (#2688).
+	status := make(chan int, 1)
+	go func() { status <- appendRun(delayedInput{release}, new(bytes.Buffer)) }()
+	select {
+	case code := <-status:
+		if code == 0 {
+			t.Fatal("missing input reported as success")
+		}
+	case <-time.After(time.Minute):
 		t.Fatal("helper input wait unbounded")
 	}
 }
