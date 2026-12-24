@@ -144,7 +144,10 @@ class SocketClient:
         self._profile_name = rule_profile
         self._pid = os.getpid()
         self._closed = False
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # Held by a call for as long as it uses the socket.
+        # Held only to shut the descriptor down or to close it, so that a shutdown
+        # never reaches a reused number. Reentrant: a signal handler may close().
+        self._guard = threading.RLock()
         self._sock = None
         self._identity = self._generation = self._key_scope = None
         self._seq = 0
@@ -164,14 +167,25 @@ class SocketClient:
     def __exit__(self, *_):
         self.close()
 
+    def _shutdown(self):
+        """End both directions of the socket and keep its descriptor open.
+
+        The hang-up is a level, not an event: a selector reports it whether the
+        call registers or waits before or after it, for reading and for writing.
+        """
+        with self._guard:
+            if self._sock is not None:
+                try:
+                    self._sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
     def _drop(self):
-        sock, self._sock = self._sock, None
-        if sock is not None:
-            try:
-                sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-            sock.close()
+        with self._guard:
+            self._shutdown()
+            sock, self._sock = self._sock, None
+            if sock is not None:
+                sock.close()
         self._identity = self._generation = self._key_scope = None
 
     def close(self):
@@ -182,7 +196,21 @@ class SocketClient:
                 self._sock.close()
                 self._sock = None
             return
-        self._drop()
+        self._shutdown()
+        self._drop_idle()
+
+    def _drop_idle(self):
+        """Drop the socket of a closed client, unless a call still uses it.
+
+        A descriptor closed under a selector leaves it silently: the hang-up is
+        lost and the call sleeps until its deadline. So an active call keeps the
+        descriptor and comes back here once it has released the lock.
+        """
+        if self._lock.acquire(blocking=False):
+            try:
+                self._drop()
+            finally:
+                self._lock.release()
 
     def _wait(self, sock, event, deadline):
         with selectors.DefaultSelector() as selector:
@@ -196,7 +224,8 @@ class SocketClient:
         while frame:
             self._wait(sock, selectors.EVENT_WRITE, deadline)
             try:
-                n = sock.send(frame)
+                # close() may have shut the socket down: an error, never SIGPIPE.
+                n = sock.send(frame, socket.MSG_NOSIGNAL)
             except BlockingIOError:
                 continue
             if n <= 0:
@@ -236,8 +265,15 @@ class SocketClient:
         _check_endpoint(self._path)
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._sock = sock
+        # close() marks the client closed, then shuts down the socket it finds. One
+        # that ran before the line above found none; one that ran before connect
+        # shut down a socket without a peer. The two checks see them.
+        if self._closed:
+            raise CaviarError("closed")
         sock.settimeout(_remaining(deadline))
         sock.connect(self._path)
+        if self._closed:
+            raise CaviarError("closed")
         peer = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
         if peer[1] != os.geteuid():
             raise CaviarError("unavailable")
@@ -278,10 +314,12 @@ class SocketClient:
                      deadline if deadline is not None else float("inf"))
         _remaining(cutoff)
         if not self._lock.acquire(blocking=False):
-            raise CaviarError("busy")
+            raise CaviarError("closed" if self._closed else "busy")
         submitted = False
         initialized = self._sock is not None
         try:
+            if self._closed:
+                raise CaviarError("closed")
             if mode == "text" and type(value) is not str:
                 raise CaviarError("unsupported_value")
             if mode != "health":
@@ -379,8 +417,15 @@ class SocketClient:
         except (OSError, ValueError, TypeError):
             self._drop()
             raise CaviarError("closed" if self._closed else "worker_failure" if submitted else "unavailable") from None
+        except BaseException:
+            # An interrupted exchange leaves a partial frame: never reuse it.
+            self._drop()
+            raise
         finally:
             self._lock.release()
+            # A close() during this call left the socket to it.
+            if self._closed:
+                self._drop_idle()
 
     def string(self, text, *, deadline=None):
         return self._call("text", text, deadline)

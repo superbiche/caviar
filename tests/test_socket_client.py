@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Michel Tomas
 """Transport unit peers only; the real service/installed campaign remains mandatory."""
+import gc
 import json
 import os
 from pathlib import Path
+import selectors
+import signal
 import socket
 import struct
+import sys
 import tempfile
 import threading
 import time
@@ -123,6 +127,130 @@ class Peer:
             raise AssertionError("test peer did not settle cleanly")
 
 
+class Service:
+    """Accepts any number of connections, one after the other. On each it answers
+    init and `answers` requests, sends `tail`, then stays connected without
+    reading or writing until the test ends: only close() or a deadline can end
+    the next call."""
+
+    def __init__(self, answers=0, tail=b""):
+        self.answers, self.tail = answers, tail
+        self.tmp = socket_directory()
+        self.path = str(Path(self.tmp.name) / "egress.sock")
+        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.listener.bind(self.path)
+        os.chmod(self.path, 0o600)
+        self.listener.listen(8)
+        self.peers = []
+        self.thread = threading.Thread(target=self.run, daemon=True)
+
+    def run(self):
+        while True:
+            try:
+                peer = self.listener.accept()[0]
+            except OSError:
+                return  # The test ended.
+            self.peers.append(peer)
+            try:
+                init = read(peer)
+                write(peer, dict(kind="ready", profile=transport.PROFILE, connection=init["connection"],
+                                 generation="d" * 32, identity=IDENTITY, rule_profile=RULE_PROFILE,
+                                 key_scope={"domain": "test", "epoch": "one"}))
+                for _ in range(self.answers):
+                    request = read(peer)
+                    write(peer, dict({k: request[k] for k in ("connection", "generation", "id")},
+                                     kind="result", result=request[request["mode"]],
+                                     hits=[], findings=[], findings_omitted=0))
+                peer.sendall(self.tail)
+            except (EOFError, OSError):
+                pass  # The client closed first.
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.listener.shutdown(socket.SHUT_RDWR)
+        self.thread.join(GUARD)
+        self.listener.close()
+        for peer in self.peers:
+            peer.close()
+        self.tmp.cleanup()
+        if self.thread.is_alive():
+            raise AssertionError("test service did not settle")
+
+
+# The longest timeout the client accepts. No test measures it: `Waits` records
+# how each wait ended, and a call that close() failed to wake ends by timeout.
+CALL = 8
+GUARD = 30  # Hang guard only.
+READ, WRITE = selectors.EVENT_READ, selectors.EVENT_WRITE
+LARGE = "ordinary sentence " * 60000  # More than the socket buffers hold.
+
+
+class Waits:
+    """Patches the client's selector: records what each wait returned ([] is a
+    timeout) and runs `action` once, inside the call, at one step of the wait for
+    `event`: before it registers, before it waits, or once the wait is over."""
+
+    def __init__(self, step=None, event=None, action=None):
+        self.step, self.event, self.action = step, event, action
+        self.ended = []
+
+    def at(self, step, event):
+        if (step, event) == (self.step, self.event) and self.action is not None:
+            action, self.action = self.action, None
+            action()
+
+    def patch(self):
+        waits = self
+
+        class Selector(selectors.DefaultSelector):
+            def register(self, fileobj, events, data=None):
+                waits.at("register", events)
+                return super().register(fileobj, events, data)
+
+            def select(self, timeout=None):
+                (key,) = self.get_map().values()
+                waits.at("select", key.events)
+                ready = super().select(timeout)
+                waits.ended.append(ready)
+                waits.at("selected", key.events)
+                return ready
+
+        return mock.patch.object(transport.selectors, "DefaultSelector", Selector)
+
+
+def elsewhere(action):
+    """Run action to its end in another thread."""
+    thread = threading.Thread(target=action, daemon=True)
+    thread.start()
+    thread.join(GUARD)
+    if thread.is_alive():
+        raise AssertionError("the other thread is stuck")
+
+
+def outcome(action):
+    try:
+        return action()
+    except CaviarError as error:
+        return error.code
+
+
+def descriptors():
+    gc.collect()
+    return len(os.listdir("/proc/self/fd"))
+
+
+def blocked_in_epoll(thread):
+    """Whether the kernel has the thread inside epoll_wait, on x86-64."""
+    try:
+        call = Path(f"/proc/self/task/{thread.native_id}/syscall").read_text().split()[0]
+    except OSError:
+        return False
+    return call in ("232", "281")  # epoll_wait, epoll_pwait
+
+
 class SocketClientTests(unittest.TestCase):
     def setUp(self):
         self.patches = [mock.patch.object(transport, "_manifest", return_value=MANIFEST),
@@ -229,6 +357,193 @@ class SocketClientTests(unittest.TestCase):
         self.assertEqual(len(transport._encode(envelope)), (2 << 20) + 8)
         envelope["value"] += "a"
         self.code("request_too_large", lambda: transport._encode(envelope))
+
+    def test_close_wakes_a_call_at_every_step_of_its_wait(self):
+        # close() runs to its end in another thread while the call is held at the
+        # step, so its wake-up comes before the wait it must end (#3701).
+        for step in ("register", "select", "selected"):
+            for event, text in ((WRITE, LARGE), (READ, "ordinary sentence")):
+                for started in (True, False):
+                    if (step, event, started) == ("selected", READ, False):
+                        continue  # Needs a reply to init: the wait would not be for close.
+                    with self.subTest(step=step, event=event, started=started):
+                        # Two bytes of a frame header end one wait and need the next one.
+                        tail = b"\0\0" if step == "selected" else b""
+                        with Service(answers=1, tail=tail) as service:
+                            client = Client.from_socket(service.path, timeout=CALL)
+                            if started:
+                                client.string("ordinary sentence")
+                            held = []
+                            def close():
+                                sock = client._sock
+                                elsewhere(client.close)
+                                held.append((sock, sock.fileno()))
+                            waits = Waits(step, event, close)
+                            with waits.patch():
+                                self.code("closed", lambda: client.string(text))
+                            self.assertIsNone(waits.action, "the call never reached the step")
+                            self.assertTrue(all(waits.ended), "a wait ended by timeout")
+                            ((sock, number),) = held
+                            self.assertNotEqual(number, -1, "closed under the active call")
+                            self.assertEqual(sock.fileno(), -1, "descriptor leaked")
+                            self.assertIsNone(client._sock)
+                            self.code("closed", lambda: client.string("ordinary sentence"))
+
+    def test_close_wakes_a_call_blocked_in_the_kernel(self):
+        for event, text in ((WRITE, LARGE), (READ, "ordinary sentence")):
+            with self.subTest(event=event), Service(answers=1) as service:
+                client = Client.from_socket(service.path, timeout=CALL)
+                client.string("ordinary sentence")
+                waits, results = Waits(), []
+                with waits.patch():
+                    thread = threading.Thread(
+                        target=lambda: results.append(outcome(lambda: client.string(text))), daemon=True)
+                    thread.start()
+                    while thread.is_alive() and not blocked_in_epoll(thread):
+                        time.sleep(.001)
+                    client.close()
+                    thread.join(GUARD)
+                self.assertEqual(results, ["closed"])
+                self.assertTrue(all(waits.ended), "a wait ended by timeout")
+                self.assertIsNone(client._sock)
+
+    def test_close_while_a_call_connects(self):
+        # Before the call has a socket, before it connects and once it has.
+        check, real = transport._check_endpoint, socket.socket
+        for step in ("socket", "connect", "connected"):
+            with self.subTest(step=step), Service() as service:
+                client = Client.from_socket(service.path, timeout=CALL)
+                made = []
+                class Socket(real):
+                    def connect(self, address):
+                        made.append(self)
+                        if step == "connect":
+                            elsewhere(client.close)
+                        super().connect(address)
+                        if step == "connected":
+                            elsewhere(client.close)
+                def endpoint(path):
+                    check(path)
+                    if step == "socket":
+                        elsewhere(client.close)
+                waits = Waits()
+                with waits.patch(), mock.patch.object(transport, "_check_endpoint", endpoint), \
+                        mock.patch.object(transport.socket, "socket", Socket):
+                    self.code("closed", lambda: client.string("ordinary sentence"))
+                self.assertEqual(waits.ended, [], "a closed client used its connection")
+                self.assertEqual(len(made), step != "socket")
+                self.assertTrue(all(sock.fileno() == -1 for sock in made))
+                self.assertIsNone(client._sock)
+
+    def test_close_as_a_call_returns_disposes_of_its_socket(self):
+        # The call has its result and still holds the lock: too late to cancel
+        # it, and close() leaves the socket to it.
+        with Service(answers=2) as service:
+            client = Client.from_socket(service.path, timeout=CALL)
+            client.string("ordinary sentence")
+            sock, lock = client._sock, client._lock
+            class ClosedBeforeRelease:
+                acquire = staticmethod(lock.acquire)
+                @staticmethod
+                def release():
+                    client._lock = lock
+                    elsewhere(client.close)
+                    lock.release()
+            client._lock = ClosedBeforeRelease()
+            self.assertEqual(client.string("ordinary sentence"), ("ordinary sentence", []))
+            self.assertEqual(sock.fileno(), -1)
+            self.assertIsNone(client._sock)
+
+    def test_close_during_a_write_never_raises_sigpipe(self):
+        # A command-line consumer may have restored SIGPIPE's default: death.
+        received = []
+        previous = signal.signal(signal.SIGPIPE, lambda *_: received.append("SIGPIPE"))
+        try:
+            with Service(answers=1) as service:
+                client = Client.from_socket(service.path, timeout=CALL)
+                client.string("ordinary sentence")
+                with Waits("selected", WRITE, lambda: elsewhere(client.close)).patch():
+                    self.code("closed", lambda: client.string("ordinary sentence"))
+        finally:
+            signal.signal(signal.SIGPIPE, previous)
+        self.assertEqual(received, [])
+
+    def test_only_close_reports_closed(self):
+        # A deadline, a lost peer and an interruption keep their own error, drop
+        # the socket and leave a client that connects again.
+        def interrupt():
+            raise KeyboardInterrupt
+        def lose(service):
+            service.peers[-1].shutdown(socket.SHUT_RDWR)
+        with Service(answers=1) as service, Client.from_socket(service.path, timeout=CALL) as client:
+            for error in ("deadline", "worker_failure", "interrupted"):
+                with self.subTest(error=error):
+                    self.assertEqual(client.string("ordinary sentence"), ("ordinary sentence", []))
+                    sock = client._sock
+                    if error == "deadline":
+                        self.code(error, lambda: client.string("ordinary", deadline=time.monotonic() + .05))
+                    elif error == "worker_failure":
+                        with Waits("select", READ, lambda: lose(service)).patch():
+                            self.code(error, lambda: client.string("ordinary"))
+                    else:
+                        with Waits("select", READ, interrupt).patch(), self.assertRaises(KeyboardInterrupt):
+                            client.string("ordinary")
+                    self.assertEqual(sock.fileno(), -1)
+                    self.assertIsNone(client._sock)
+            self.assertEqual(client.string("ordinary sentence"), ("ordinary sentence", []))
+
+    def test_repeated_concurrent_close_under_load(self):
+        # Nothing holds the threads: eight pairs race close() against a call, the
+        # interpreter switches threads as often as it can, and each cycle has a
+        # new client, a reused one or one that must reconnect.
+        before = descriptors()
+        waits, results, failures = Waits(), [], []
+        def cycles():
+            try:
+                with Service(answers=1) as service:
+                    for cycle in range(25):
+                        client = Client.from_socket(service.path, timeout=CALL)
+                        if cycle % 3:
+                            client.string("ordinary sentence")
+                        if cycle % 3 == 2:
+                            service.peers[-1].shutdown(socket.SHUT_RDWR)
+                            outcome(lambda: client.string("ordinary sentence"))
+                        start = threading.Barrier(3)
+                        def close():
+                            start.wait(GUARD)
+                            client.close()
+                        closers = [threading.Thread(target=close, daemon=True) for _ in range(2)]
+                        for closer in closers:
+                            closer.start()
+                        start.wait(GUARD)
+                        # The service answers once per connection: a call can win once.
+                        result = None
+                        while result != "closed" and len(results) < 10000:
+                            result = outcome(lambda: client.string("ordinary sentence"))
+                            results.append(result)
+                        for closer in closers:
+                            closer.join(GUARD)
+                        if client._sock is not None:
+                            failures.append("descriptor kept")
+            except BaseException as error:
+                failures.append(repr(error))
+        interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        try:
+            with waits.patch():
+                threads = [threading.Thread(target=cycles, daemon=True) for _ in range(8)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join(GUARD * 4)
+        finally:
+            sys.setswitchinterval(interval)
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(failures, [])
+        self.assertEqual(results.count("closed"), 200)
+        self.assertEqual([r for r in results if r not in ("closed", ("ordinary sentence", []))], [])
+        self.assertTrue(all(waits.ended), "a wait ended by timeout")
+        self.assertEqual(descriptors(), before)
 
 
 if __name__ == "__main__":
