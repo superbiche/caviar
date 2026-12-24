@@ -257,8 +257,38 @@ class Client:
         # Closing never waits for the call lock. Killing the direct child also
         # wakes an active pipe exchange; that call cannot return an old result.
         self._closed = True
-        self._stop()
+        proc = self._proc
+        if proc is not None and os.getpid() == self._owner_pid:
+            self._kill(proc)
         self._key = None
+        self._stop_idle()
+
+    def _stop_idle(self):
+        """Drop the worker of a closed client, unless a call still uses its pipes.
+
+        A descriptor closed under a selector leaves it silently: the hang-up of
+        the killed worker is lost and the call sleeps until its deadline. Its
+        number can also be reused under a pending read or write. So an active
+        call keeps its pipes open, where the hang-up stays readable whenever it
+        starts to wait, and comes back here once it has released the lock.
+        """
+        if os.getpid() != self._owner_pid:
+            # The lock may be held by a parent thread that does not exist here.
+            self._stop()
+        elif self._lock.acquire(blocking=False):
+            try:
+                self._stop()
+            finally:
+                self._lock.release()
+
+    @staticmethod
+    def _kill(proc):
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        # SIGKILL leaves no live worker; reap the direct child before reuse.
+        proc.wait()
 
     def _stop(self):
         proc, self._proc = self._proc, None
@@ -267,12 +297,7 @@ class Client:
             proc.stdout.close()
             return
         if proc is not None:
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
-            # SIGKILL leaves no live worker; reap the direct child before reuse.
-            proc.wait()
+            self._kill(proc)
             proc.stdin.close()
             proc.stdout.close()
         self._generation = None
@@ -366,7 +391,7 @@ class Client:
             raise CaviarError("forked_client")
         deadline = time.monotonic() + self._timeout
         if not self._lock.acquire(blocking=False):
-            raise CaviarError("busy")
+            raise CaviarError("closed" if self._closed else "busy")
         try:
             if self._closed:
                 raise CaviarError("closed")
@@ -399,12 +424,17 @@ class Client:
             return result, hits
         except CaviarError:
             self._stop()
+            if self._closed:
+                raise CaviarError("closed") from None
             raise
         except (OSError, ValueError, TypeError, OverflowError, RecursionError):
             self._stop()
-            raise CaviarError("worker_failure") from None
+            raise CaviarError("closed" if self._closed else "worker_failure") from None
         except BaseException:
             self._stop()
             raise
         finally:
             self._lock.release()
+            # A close() during this call left the pipes to it.
+            if self._closed:
+                self._stop_idle()

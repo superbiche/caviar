@@ -2,12 +2,14 @@
 # Copyright (C) 2026 Michel Tomas
 
 """Real-worker lifecycle and lossless-representation tests, no fixture bodies."""
+import gc
 import math
 from contextlib import contextmanager
 import json
 import hashlib
 import os
 from pathlib import Path
+import selectors
 import signal
 import shutil
 import subprocess
@@ -36,7 +38,67 @@ def spawns():
         yield processes
 
 
+# Hang guard only: a call that close() failed to wake sleeps for CALL seconds, so
+# it is still asleep when the guard expires, however loaded the host is.
+CALL, GUARD = 60, 30
+
+
+class Pause:
+    """Holds the calling thread at one step of its pipe exchange: just before it
+    registers a pipe with the selector, or just before it waits on it."""
+
+    def __init__(self, step, event):
+        self.step, self.event = step, event
+        self.reached, self.resume = threading.Event(), threading.Event()
+        self.woken = []  # what each wait returned once released: [] is a timeout
+
+    def patch(self):
+        pause = self
+
+        class Selector(selectors.DefaultSelector):
+            def register(self, fileobj, events, data=None):
+                if events == pause.event:
+                    pause.at("register")
+                return super().register(fileobj, events, data)
+
+            def select(self, timeout=None):
+                waits = any(key.events == pause.event for key in self.get_map().values())
+                if waits:
+                    pause.at("select")
+                ready = super().select(timeout)
+                if waits:
+                    pause.woken.append(ready)
+                return ready
+
+        return mock.patch("caviar_redact.client.selectors.DefaultSelector", Selector)
+
+    def at(self, step):
+        if step == self.step:
+            self.reached.set()
+            self.resume.wait(GUARD)
+
+
 class ClientTests(unittest.TestCase):
+    def start_call(self, client, text="ordinary sentence"):
+        """Run one call in a thread; `outcome` receives its result or error code."""
+        outcome = []
+        def call():
+            try:
+                outcome.append(client.string(text))
+            except CaviarError as exc:
+                outcome.append(exc.code)
+            except BaseException as exc:
+                outcome.append(exc)
+        thread = threading.Thread(target=call, daemon=True)
+        thread.start()
+        return thread, outcome
+
+    def assert_disposed(self, proc):
+        self.assertEqual(proc.returncode, -signal.SIGKILL)
+        self.assertFalse(Path(f"/proc/{proc.pid}").exists())
+        self.assertTrue(proc.stdin.closed)
+        self.assertTrue(proc.stdout.closed)
+
     def assert_code(self, code, action):
         with self.assertRaises(CaviarError) as raised:
             action()
@@ -296,25 +358,91 @@ class ClientTests(unittest.TestCase):
                 self.assertIsNone(client._proc)
 
     def test_close_cancels_and_prevents_reuse(self):
-        client = Client(KEY)
+        client = Client(KEY, timeout=CALL)
         client.string("ordinary sentence")
         old = client._proc
+        # A stopped worker cannot answer: only close() can end the call early.
         os.kill(old.pid, signal.SIGSTOP)
-        result = []
-        def blocked():
-            try:
-                client.string("ordinary sentence")
-            except CaviarError as exc:
-                result.append(exc.code)
-        thread = threading.Thread(target=blocked)
-        thread.start()
-        time.sleep(0.03)
-        client.close()
-        thread.join(2)
-        self.assertFalse(thread.is_alive())
-        self.assertEqual(len(result), 1)
-        self.assertIsNotNone(old.poll())
+        pause = Pause("select", selectors.EVENT_READ)
+        pause.resume.set()  # report the wait for the reply, do not hold it
+        with pause.patch():
+            thread, outcome = self.start_call(client)
+            self.assertTrue(pause.reached.wait(GUARD))
+            client.close()
+            thread.join(GUARD)
+        self.assertFalse(thread.is_alive(), "close did not wake the call")
+        self.assertEqual(outcome, ["closed"])
+        self.assert_disposed(old)
         self.assert_code("closed", lambda: client.string("ordinary sentence"))
+
+    def test_close_wakes_a_call_about_to_wait(self):
+        # close() completes while the call is held at the step, so its wake-up
+        # comes before the wait it must end (#804).
+        large = "ordinary sentence " * 20000  # more than a pipe holds
+        for step in ("register", "select"):
+            for event, text in ((selectors.EVENT_WRITE, large),
+                                (selectors.EVENT_READ, "ordinary sentence")):
+                for started in (True, False):
+                    with self.subTest(step=step, event=event, started=started), spawns() as spawned:
+                        client = Client(KEY, timeout=CALL)
+                        if started:
+                            client.string("ordinary sentence")
+                            os.kill(client._proc.pid, signal.SIGSTOP)
+                        pause = Pause(step, event)
+                        with pause.patch():
+                            thread, outcome = self.start_call(client, text)
+                            self.assertTrue(pause.reached.wait(GUARD))
+                            client.close()
+                            self.assertEqual(spawned[0].returncode, -signal.SIGKILL)
+                            pause.resume.set()
+                            thread.join(GUARD)
+                        self.assertFalse(thread.is_alive(), "close did not wake the call")
+                        self.assertEqual(outcome, ["closed"])
+                        self.assertTrue(pause.woken)
+                        self.assertTrue(all(pause.woken), "a wait ended by timeout")
+                        self.assertEqual(len(spawned), 1)
+                        self.assert_disposed(spawned[0])
+
+    def test_close_as_a_call_returns_disposes_of_its_pipes(self):
+        # The call has its result and still holds the lock: too late to cancel
+        # it, and close() leaves the pipes to it.
+        client = Client(KEY)
+        client.string("ordinary sentence")
+        old, lock = client._proc, client._lock
+        class ClosedBeforeRelease:
+            acquire = staticmethod(lock.acquire)
+            @staticmethod
+            def release():
+                client._lock = lock
+                client.close()
+                lock.release()
+        client._lock = ClosedBeforeRelease()
+        self.assertEqual(client.string("ordinary sentence"), ("ordinary sentence", []))
+        self.assert_disposed(old)
+        self.assert_code("closed", lambda: client.string("ordinary sentence"))
+
+    def test_repeated_close_leaks_no_descriptor_or_worker(self):
+        gc.collect()
+        before = len(os.listdir("/proc/self/fd"))
+        with spawns() as spawned:
+            for _ in range(20):
+                client = Client(KEY, timeout=CALL)
+                client.string("ordinary sentence")
+                os.kill(client._proc.pid, signal.SIGSTOP)
+                pause = Pause("select", selectors.EVENT_READ)
+                with pause.patch():
+                    thread, outcome = self.start_call(client)
+                    self.assertTrue(pause.reached.wait(GUARD))
+                    client.close()
+                    client.close()
+                    pause.resume.set()
+                    thread.join(GUARD)
+                self.assertFalse(thread.is_alive(), "close did not wake the call")
+                self.assertEqual(outcome, ["closed"])
+            self.assertEqual(len(spawned), 20)
+            for proc in spawned:
+                self.assert_disposed(proc)
+        self.assertLessEqual(len(os.listdir("/proc/self/fd")), before)
 
     def test_bad_identity_and_frame_reap_real_worker(self):
         with Client(KEY) as client:
