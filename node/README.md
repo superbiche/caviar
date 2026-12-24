@@ -72,6 +72,12 @@ consumer APIs are Client, Pool and CaviarError.
 0.6.0. The worker states the same identity when it starts, and the client refuses
 another one.
 
+If you pin this identity, or the SHA-256 of the package or of its worker, in your
+own configuration, pin it again at **every** upgrade, including releases that
+change no rule: the identity covers the version and the engine source, and the
+hashes change with it. A release that does change the rules says so in the
+[changelog](../CHANGELOG.md); run your own tests against it before you upgrade.
+
 ## Keyless socket API
 
 `Client.fromSocket(path?, {timeout: 8})` and `Pool.fromSocket(path?, size,

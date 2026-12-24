@@ -249,9 +249,10 @@ print(expected_identity()["release"], expected_identity()["rules"])
 
 If you pin this identity in your own configuration, pin it again at **every**
 upgrade, including releases that change no rule: it covers the version and the
-source. A stale pin is refused with `rules_mismatch`. A release that does change
-the rules says so in the [changelog](CHANGELOG.md); run your own tests against it
-before you upgrade.
+source. A stale pin is refused with `rules_mismatch`. If you pin the SHA-256 of
+the wheel, the npm package or the worker, replace it at every release too: each
+one has new hashes. A release that does change the rules says so in the
+[changelog](CHANGELOG.md); run your own tests against it before you upgrade.
 
 ## Documentation
 
