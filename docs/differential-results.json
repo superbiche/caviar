@@ -7,31 +7,31 @@
     "inprocess"
   ],
   "differences": [],
-  "input_sha256": "4720a5dbde12e0c30941ee624a05be80e92601ca17dfc0f167ef4715747c3bb5",
+  "input_sha256": "c1ae33951f822c5c57953346d251db113ae9bd50b9de20ba964314409dab5549",
   "identity": {
     "protocol": 1,
-    "release": "0.6.0",
-    "rules": "redact-v10",
-    "source": "8c249e7f5b4051b6b7897c23dc4c661b1179f388",
-    "corpus": "fb8c856a4f643a6238f55762d82ed3ebe4e0cdf55b8755b8561b5e4891f381e0"
+    "release": "0.7.0",
+    "rules": "redact-v13",
+    "source": "9b35329f294c662e73abb87678d6b4a929277e41",
+    "corpus": "03ead00a5973daa3ffcf74080a34f60be9968b2e5ebb0b7af490ca3542c6b6ea"
   },
-  "reference_sha256": "1a77220d86146bc94ac4ccda3927f47d3c40e63dab24d594c8845a6b4966ad8f",
-  "binding_path": "tmp/delivery-work/installed/v10-060-f2/caviar_redact",
+  "reference_sha256": "6e70c628157d6874f52e3e9f35fd0bd222a252e0eafcf82a1d5f9bff9bb25aef",
+  "binding_path": "tmp/delivery-work/installed/local-070-26ae/caviar_redact",
   "text_cap": 65536,
   "tree_depth_cap": 32,
   "artifact_hashes": {
     "__init__.py": "2eedbb9668928cf2f808db280482575e514e0c5d26e853e0694b481c75bddd65",
-    "client.py": "ad9dd89c33dd2b6c3222d485b2bd6533162a3a3aa607968d69bd5b099d2407cb",
+    "client.py": "a872f571bc35e32e1dc629aad2999faf28204801fd671b624db43209a2e664ae",
     "inprocess.py": "6d3480bee83df86eb60077f1d8f6c49281c3aad15c6abd495a4b9110d7a512aa",
     "pool.py": "0220b14cf96a56bb546a825187ee9bacdc26a066d26dc54553795e092afdd258",
-    "socket_client.py": "20688e2217f5ee898817f265349f3d38e7ead86e5d7c403fa2150b942286d39a",
+    "socket_client.py": "23fb2746f2f5e5d4a5b1c976f407798cccca74f3430e1dfc4212c835ee005743",
     "socket_pool.py": "121963fe3aeb28eecf009d1b8f64b4fddb3747c6b8dd1c4a7061a05195cf405f",
     "incidents.py": "95d13744e5ed2469c4788e2086e8e556b5b6da1b019e09b52377ab096c56f713",
     "spool.py": "46b35372217277fab59fd7c99b865bc04701b5c0cb67280874093d3278593754",
     "policy.py": "e6aa6c942bcf657d6f59f35635dace5b28a7cd061acc0e0a418b14483dbaba55",
     "testing.py": "d9739be132c34a6519783e8d09aa268130dd0941d1ebcc524740aa9cee6dceb3",
-    "_bin/caviar-redact-worker": "70f61cec6f7b4a1fbdba91baaa3e5adeb72c11aa1e0b717fdffa4f3eded5eee9",
-    "_bin/libcaviar-redact.so": "dacbb1f761fc9db7f72760145325be3b15668ab0fea660e218dced67b3be7085",
-    "_bin/manifest.json": "ab28fc37440f9da76aff259fe34934c7c8b67378cd353306d7db206f40dd9064"
+    "_bin/caviar-redact-worker": "b7f10af26311f7aaa75cf5bd0ba39e20916dfdb982ff959d52f9c9381f6bac0c",
+    "_bin/libcaviar-redact.so": "fa681ddf678ff7877e96d929b6f4ba1dc43e5752c71dede467d8cbf503ffa5b8",
+    "_bin/manifest.json": "296a71daf53bc56b2958b43a4d69f8a4046dd517f33242977351263e8da0ec54"
   }
 }

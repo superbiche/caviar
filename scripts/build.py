@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Michel Tomas
 
-"""Offline local wheel build using the installed exact-pinned backend."""
+"""Offline local wheel build with the compilers that mise.toml pins."""
 import hashlib
-import importlib.metadata
 import json
 import os
 from pathlib import Path
@@ -14,18 +13,40 @@ import tomllib
 import subprocess
 import sys
 import shutil
+from archives import build_wheel, metadata
 from fast_profile_oracle import check_fast_rows
 from oracle_loader import load
 from provenance import verify
 
 ROOT = Path(__file__).resolve().parents[1]
+# The oldest C library the shared library runs on. zig brings its own copy of the
+# interface, so the one of the build machine changes nothing in the artifact.
+LIBRARY_TARGET = "x86_64-linux-gnu.2.28"
+
+
+def compilers():
+    """The Go and zig versions that mise.toml pins: the only place that names them."""
+    tools = tomllib.loads((ROOT / "mise.toml").read_text())["tools"]
+    return {"go": f"go version go{tools['go']} linux/amd64", "zig": tools["zig"]}
+
+
+def installed(command, expected, cwd, environment):
+    """What `command` prints, which must be the pinned compiler. The packages of the
+    distribution have no part in it: `dnf upgrade` cannot change what is built (#2193)."""
+    try:
+        found = subprocess.run(command, cwd=cwd, env=environment, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, text=True).stdout.strip()
+    except FileNotFoundError:
+        found = ""
+    if found != expected:
+        raise SystemExit(f"{command[0]} on PATH is {found or 'missing'!r}; mise.toml pins {expected!r}. "
+                         "Install that version and put the mise shims first on PATH; no fetch attempted")
+    return found
 
 
 def build():
     os.chdir(ROOT)
     os.environ.setdefault("SOURCE_DATE_EPOCH", "1791576000")
-    if importlib.metadata.version("setuptools") != "80.10.2":
-        raise SystemExit("Installed build backend must be setuptools 80.10.2; no fetch attempted")
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise SystemExit("Only qualified Linux/amd64 builds are supported")
     from prepare import prepare
@@ -44,7 +65,8 @@ def build():
     for name in ("cache", "temp", "pycache"):
         (work / name).mkdir(parents=True, exist_ok=True)
     environment = dict(os.environ, GOCACHE=str(work / "cache"), GOTMPDIR=str(work / "temp"),
-                       GOPROXY="off", GOSUMDB="off", GOTOOLCHAIN="local",
+                       GOPROXY="off", GOSUMDB="off", GOTOOLCHAIN="local", MISE_OFFLINE="1",
+                       ZIG_GLOBAL_CACHE_DIR=str(work / "cache/zig"), ZIG_LOCAL_CACHE_DIR=str(work / "cache/zig"),
                        CGO_ENABLED="0", GOOS="linux", GOARCH="amd64", GOAMD64="v1")
     # Safe audits the current module tree. Keep historical experiments/caches
     # outside the actual build input; the gate is unchanged and still runs.
@@ -59,9 +81,9 @@ def build():
     (build_source / "redact").mkdir()
     for name in provenance["runtime_files"]:
         shutil.copyfile(ROOT / "redact" / name, build_source / "redact" / name)
-    compiler = subprocess.check_output(["go", "version"], cwd=build_source, env=environment, text=True).strip()
-    if compiler != "go version go1.26.12-X:nodwarf5 linux/amd64":
-        raise SystemExit("Installed Go compiler must be 1.26.12; no fetch attempted")
+    pinned = compilers()
+    compiler = installed(["go", "version"], pinned["go"], build_source, environment)
+    zig = installed(["zig", "version"], pinned["zig"], build_source, environment)
     destination = ROOT / "python/caviar_redact/_bin"
     destination.mkdir(parents=True, exist_ok=True)
     worker = destination / "caviar-redact-worker"
@@ -70,12 +92,12 @@ def build():
     subprocess.run(["go", "build", *flags, "-o", str(worker), "./cmd/redact-worker"],
                    cwd=build_source, env=environment, check=True)
     worker.chmod(0o755)
-    # The library of the in-process client needs the C toolchain and links libc.
-    # The worker stays static.
+    # The library of the in-process client needs a C toolchain and links libc: zig
+    # is both, at one pinned version. The worker stays static.
     library = destination / "libcaviar-redact.so"
-    linker = subprocess.check_output(["gcc", "--version"], env=environment, text=True).splitlines()[0]
+    linker = f"zig {zig} {LIBRARY_TARGET}"
     subprocess.run(["go", "build", "-buildmode=c-shared", *flags, "-o", str(library), "./cmd/redact-library"],
-                   cwd=build_source, env=dict(environment, CGO_ENABLED="1", CC="gcc"), check=True)
+                   cwd=build_source, env=dict(environment, CGO_ENABLED="1", CC=f"zig cc -target {LIBRARY_TARGET}"), check=True)
     library.with_suffix(".h").unlink()
     library.chmod(0o644)
     manifest = {"identity": identity, "target": "linux/amd64", "goamd64": "v1",
@@ -96,8 +118,12 @@ def build():
     manifest["rule_profiles"] = {name: hashlib.sha256(json.dumps(profile,sort_keys=True,separators=(",", ":")).encode()).hexdigest()
                                 for name,profile in definitions["profiles"].items()}
     (destination / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    from setuptools.build_meta import build_wheel
-    result = build_wheel(str(ROOT / "dist"))
+    result = build_wheel(ROOT / "dist")
+    # The clients refuse a manifest whose release is not the version of their package.
+    # An installed wheel states it; this states it for the source tree, which the tests import.
+    stated = ROOT / "python/caviar_redact.egg-info"
+    stated.mkdir(exist_ok=True)
+    (stated / "PKG-INFO").write_bytes(metadata(project))
     wheel = ROOT / "dist" / result
     print(json.dumps({"wheel": str(wheel), "sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                       "worker_sha256": manifest["sha256"], "library_sha256": manifest["library"]["sha256"]}))

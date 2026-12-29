@@ -9,31 +9,73 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const {IncidentWriter, Client, filterOrOriginal} = await import(pathToFileURL((process.env.CAVIAR_NODE_PACKAGE ?? new URL('..', import.meta.url).pathname) + '/lib/index.js'));
+
+// The sink kills an append helper after 100 ms and reports its record failed,
+// never retried, whether or not it reached the spool (docs/INCIDENTS.md). A
+// loaded host makes that common (#2512), so no vector rests on the fate of one
+// record: each presents records until the sink had its time for one. A failure
+// sooner than that is a defect of the sink or of its helper, and fails the test
+// at once. The guard only stops a hung test, before scripts/test_node.py does.
+const guard = performance.now() + 100000;
+const early = 95; // the 100 ms, less the rounding of two clocks
+const settled = health => health.written + health.failed;
+async function until(condition, what) {
+  while (!condition()) { assert(performance.now() < guard, what); await delay(5); }
+}
+async function queued(present) {
+  for (let refused = 0;; refused++) {
+    const presented = performance.now(), receipt = await present();
+    if (receipt.status === 'queued') return {id: receipt.eventId, presented, refused};
+    // An emit refuses metadata whose snapshot takes 10 ms, and nothing else here.
+    assert(performance.now() - presented >= 10, 'valid metadata refused');
+    assert(performance.now() < guard, 'no record queued');
+    await delay(5);
+  }
+}
+async function untilWritten(writer, present) {
+  for (const emitted = [];;) {
+    const before = writer.health;
+    const {id, presented, refused} = await queued(present);
+    emitted.push(id);
+    await until(() => settled(writer.health) > settled(before) + refused, 'no record written');
+    if (writer.health.written > before.written) return {id, emitted};
+    assert(performance.now() - presented >= early, 'record failed before the helper cutoff');
+  }
+}
+async function spooled(directory) {
+  const rows = (await readFile(join(directory, 'events.open.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(new Set(rows.map(row => row.id)).size, rows.length); // each record at most once
+  return rows;
+}
+
 const root = await mkdtemp(join('/tmp', 'caviar-node-incidents-'));
 try {
   const directory = join(root, 'sink'), writer = new IncidentWriter({consumer: 'test', instance: 'scratch', trustDomain: 'test', directory});
   const original = {ordinary: 'unchanged'}, client = Client.fromSocket(join(root, 'absent'));
-  const result = await filterOrOriginal(client, original, {mode: 'value', writer});
-  assert.strictEqual(result.content, original); assert.equal(result.error, 'unavailable'); assert.equal(result.incidents.length, 1);
   const rejected = writer.emit({kind: 'redaction_failed', priority: 1, context: {value: 'disallowed'}});
   assert.equal(rejected.status, 'failed');
-  const cutoff=performance.now()+2000;
-  while(writer.health.written!==1 && performance.now()<cutoff) await delay(5);
-  assert.equal(writer.health.written,1); // enqueue/close do not promise durability
-  await writer.close(); await client.close();
+  const {id, emitted} = await untilWritten(writer, async () => {
+    const result = await filterOrOriginal(client, original, {mode: 'value', writer});
+    assert.strictEqual(result.content, original); assert.equal(result.error, 'unavailable'); assert.equal(result.incidents.length, 1);
+    return result.incidents[0];
+  });
+  await writer.close(); await client.close(); // enqueue/close do not promise durability
   const files = await readdir(directory); assert.deepEqual(files.sort(), ['.append.lock','events.open.jsonl']);
-  const event = JSON.parse(await readFile(join(directory, 'events.open.jsonl'), 'utf8'));
-  assert.equal(event.data.code, 'unavailable'); assert.equal(event.data.fingerprint, null);
-  assert(!Object.hasOwn(event.data, 'value')); assert.equal(event.id, result.incidents[0].eventId);
+  const rows = await spooled(directory);
+  assert(rows.some(row => row.id === id)); // a killed helper may have left its record too
+  for (const event of rows) {
+    assert(emitted.includes(event.id));
+    assert.equal(event.data.code, 'unavailable'); assert.equal(event.data.fingerprint, null);
+    assert(!Object.hasOwn(event.data, 'value'));
+  }
 } finally { await rm(root, {recursive: true, force: true}); }
 console.log('incident vectors: PASS');
 
 const bounded=new IncidentWriter({consumer:'test',instance:'close-budget',trustDomain:'scratch'});
 let refs=0,unrefs=0;
 bounded.worker={ref(){refs++;},unref(){unrefs++;},postMessage(){}}; // test-only stalled disk worker
-const began=performance.now();
-await bounded.close();
-assert(performance.now()-began<150);
+// Timers of one loop end in the order of their deadlines, however late it runs.
+assert.equal(await Promise.race([bounded.close().then(()=>'closed'),delay(150,'late')]),'closed');
 assert.equal(refs,1);assert.equal(unrefs,1);
 
 // Omitted fingerprints are metadata incompleteness, not a sink failure.
@@ -42,32 +84,49 @@ const incomplete=await filterOrOriginal({_call:async()=>['masked',[],{identity:{
 assert.equal(incomplete.incidents.length,1);
 assert.equal(captured[0].kind,'metadata_incomplete');assert.equal(captured[0].signal,'findings_omitted');assert.equal(captured[0].findingsOmitted,3);assert.equal(captured[0].fingerprint,undefined);
 
-const contendedRoot=await mkdtemp(join('/tmp','caviar-node-contended-'));
-let holder;
+// A record that meets the spool lock is tried again until the lock is free, for
+// longer than one helper may live, and the records behind it keep their turn.
+const contendedRoot = await mkdtemp(join('/tmp', 'caviar-node-contended-'));
 try {
-  const directory=join(contendedRoot,'sink');await mkdir(directory,{mode:0o700});
-  holder=spawn('python3',['-c','import fcntl,os,sys,time; f=os.open(sys.argv[1],os.O_RDWR|os.O_CREAT,0o600); fcntl.flock(f,fcntl.LOCK_EX); print("ready",flush=True); time.sleep(5)',join(directory,'.append.lock')],{stdio:['ignore','pipe','ignore']});
-  const waitReady=new Promise((resolve,reject)=>{holder.once('error',reject);holder.stdout.once('data',b=>b.toString().trim()==='ready'?resolve():reject(new Error('scratch lock not ready')));});
-  await waitReady;
-  const w=new IncidentWriter({consumer:'test',instance:'contended',trustDomain:'scratch',directory});
+  const directory = join(contendedRoot, 'sink'); await mkdir(directory, {mode: 0o700});
+  const holder = spawn('python3', ['-c', `import fcntl, os, sys
+lock = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)
+for order in sys.stdin:
+    fcntl.flock(lock, fcntl.LOCK_EX if order == "hold\\n" else fcntl.LOCK_UN)
+    print(order, end="", flush=True)
+`, join(directory, '.append.lock')], {stdio: ['pipe', 'pipe', 'ignore']});
+  const gone = once(holder, 'close');
+  const lock = async order => {
+    const answer = once(holder.stdout, 'data'); holder.stdin.write(order + '\n');
+    assert.equal((await Promise.race([answer, gone])).toString(), order + '\n');
+  };
+  const w = new IncidentWriter({consumer: 'test', instance: 'contended', trustDomain: 'scratch', directory});
+  const unavailable = () => w.emit({kind: 'redaction_failed', priority: 1, failureClass: 1, code: 'unavailable'});
   try {
-    for(let i=0;i<2;i++)assert.equal(w.emit({kind:'redaction_failed',priority:1,failureClass:1,code:'unavailable'}).status,'queued');
-    await delay(180);assert.deepEqual(w.health,{written:0,failed:0});
-    assert(Number.isInteger(holder.pid)&&holder.pid>0);const exited=once(holder,'exit');holder.kill('SIGKILL');await exited;
-    const until=performance.now()+3000;
-    while(w.health.written<2 && performance.now()<until)await delay(5);
-    assert.deepEqual(w.health,{written:2,failed:0});
-    assert.equal(w.emit({kind:'metadata_incomplete',priority:1,signal:'findings_omitted',findingsOmitted:3}).status,'queued');
-    const last=performance.now()+3000;
-    while(w.health.written<3 && performance.now()<last)await delay(5);
-    assert.deepEqual(w.health,{written:3,failed:0});
-    const rows=(await readFile(join(directory,'events.open.jsonl'),'utf8')).trim().split('\n').map(JSON.parse);
-    assert.equal(new Set(rows.map(r=>r.id)).size,3);assert.equal(rows.at(-1).data.kind,'metadata_incomplete');
-  }finally{await w.close();}
-}finally{
-  if(Number.isInteger(holder?.pid)&&holder.pid>0 && holder.exitCode===null && holder.signalCode===null){const exited=once(holder,'exit');holder.kill('SIGKILL');await exited;}
-  await rm(contendedRoot,{recursive:true,force:true});
-}
+    const emitted = [], written = [];
+    while (!written.length) {
+      await lock('hold');
+      let before, first;
+      for (let outlived = false; !outlived;) {
+        first = await queued(unavailable); before = w.health; emitted.push(first.id);
+        await until(() => settled(w.health) > settled(before) || performance.now() - first.presented >= 180, 'contended record lost');
+        assert.equal(w.health.written, before.written, 'record written under a held lock');
+        outlived = w.health.failed === before.failed;
+        assert(outlived || performance.now() - first.presented >= early, 'contended record failed instead of tried again');
+      }
+      const second = await queued(unavailable); emitted.push(second.id);
+      await lock('release');
+      await until(() => settled(w.health) >= settled(before) + second.refused + 2, 'queue stopped after a contended record');
+      if (w.health.written === before.written + 2) written.push(first.id, second.id);
+    }
+    const last = await untilWritten(w, () => w.emit({kind: 'metadata_incomplete', priority: 1, signal: 'findings_omitted', findingsOmitted: 3}));
+    emitted.push(...last.emitted); written.push(last.id);
+    const ids = (await spooled(directory)).map(row => row.id);
+    assert(ids.every(id => emitted.includes(id)));
+    assert.deepEqual(ids.filter(id => written.includes(id)), written); // in the order of the queue
+  } finally { await w.close(); }
+  holder.stdin.end(); await gone;
+} finally { await rm(contendedRoot, {recursive: true, force: true}); }
 console.log('contention retry and incomplete metadata vectors: PASS');
 
 // One call reserves the first queue position for a final policy omission count.

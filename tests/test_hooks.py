@@ -62,7 +62,8 @@ class HookWiringTests(unittest.TestCase):
             outer, linked = root / "outer", root / "linked"
             subprocess.run(["git", "init", "-q", str(outer)], env=environment, check=True)
             subprocess.run(["git", "-C", str(outer), "-c", "user.name=Synthetic",
-                            "-c", "user.email=fixture@example.invalid", "commit", "-q",
+                            "-c", "user.email=fixture@example.invalid",
+                            "-c", "commit.gpgsign=false", "commit", "-q",
                             "--allow-empty", "-m", "Synthetic linked-worktree fixture"],
                            env=environment, check=True)
             subprocess.run(["git", "-C", str(outer), "worktree", "add", "-q",

@@ -285,18 +285,32 @@ func dsnPassword(s string, f int) (int, bool) {
 
 // ------------------------------------------------------------------ rows
 
+// lastShapes are the shapes that redact-v13 adds. They run after every other row:
+// a row that masks a value whole leaves alone a value that holds a marker, so a
+// shape that ran first would leave readable the rest of a value that redact-v10
+// masks (`API_TOKEN=<token>:<more>`).
+var lastShapes = []shape{
+	// Warden: a service token (`cws.` before 0.22) is 64 characters of base64url
+	// after its prefix, a ticket the base64url of its sealed payload.
+	{id: "warden-token", body: `(?:wds|wdt|cws)\.[A-Za-z0-9_-]{40,}`, needles: []string{"wds.", "wdt.", "cws."}},
+	// Memoire: a minted client or forward token is 32 bytes in hexadecimal.
+	{id: "memoire-token", body: `mem_` + hexLo + `{40,}`, needles: []string{"mem_"}},
+}
+
 type shapeRow struct {
 	shape
 	scan *candidateScan
 }
 
-var shapeRows = func() []shapeRow {
+var shapeRows, lastShapeRows = newShapeRows(shapes), newShapeRows(lastShapes)
+
+func newShapeRows(shapes []shape) []shapeRow {
 	rows := make([]shapeRow, len(shapes))
 	for i, sh := range shapes {
 		rows[i] = shapeRow{sh, newCandidateScan(candidateSpec{body: sh.body, needles: sh.needles, ci: sh.ci, wordStart: sh.before == nil && isAlnum(sh.needles[0][0])})}
 	}
 	return rows
-}()
+}
 
 func (r *Redactor) shapeApply(row *shapeRow) applyFunc {
 	return func(d *document, counts map[string]int) (string, error) {

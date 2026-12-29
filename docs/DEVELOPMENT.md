@@ -9,7 +9,7 @@ under ignored `tmp/`:
 python3 scripts/prepare.py
 ```
 
-This materializes the redact-v10 corpus (1,730 seeds), its Python reference (the
+This materializes the redact-v13 corpus (2,002 seeds), its Python reference (the
 oracle) and the supplementary profile URI witness, each from its own hash-pinned
 encoded fixture. An
 existing altered output, invalid hash, gzip header fields, extra member,
@@ -17,16 +17,22 @@ noncanonical encoding, excessive size, traversal or symlink refuses. Never
 commit plaintext or print fixture values.
 
 Native gates use the complete corpus, including every perf seed (median of 30
-calls after warmup). Installed qualification covers 3,874 comparisons in
-plain/keyed text/structured modes and 442 full-route P4 rows. The deterministic
+calls after warmup). Installed qualification covers 4,462 comparisons in
+plain/keyed text/structured modes and 478 full-route P4 rows. The deterministic
 differential campaign uses seed `0xCA6106`, 10,000 cases and 40,000 comparisons.
 In Python, each comparison and each P4 row runs through both clients, the worker
 client and the in-process client.
 
-The offline build requires the exact installed Go 1.26.12-X:nodwarf5 Linux/amd64
-compiler, setuptools 80.10.2, and gcc to link the shared library. Install tools
-only through your package policy at exact versions. The project never fetches build
-dependencies itself.
+The offline build requires two exact tools on Linux/amd64: Go 1.26.12 and zig 0.17.1
+(the C compiler and linker of the shared library). `mise.toml` pins them, and
+`scripts/build.py` reads the pins there: it refuses any other version. Both must
+resolve through mise, as `node` and `tsc` do ([below](#nodetypescript-preparation)).
+`scripts/archives.py` writes the wheel and the npm archive with the standard library
+of Python alone, and stores their members uncompressed, because two versions of zlib
+compress one input to different bytes. So an upgrade of the system's packages does
+not change the build. To move to a new version, change `mise.toml`, install it
+and qualify the release again. Install tools only through your package policy at
+exact versions. The project never fetches build dependencies itself.
 
 ```sh
 python3 scripts/build.py
@@ -35,9 +41,9 @@ python3 scripts/build.py
 The resulting platform wheel includes the static worker, the shared library
 `libcaviar-redact.so` (Go `c-shared`, built from `cmd/redact-library`) and the
 identity manifest of both. A second isolated build must produce identical wheel
-bytes. The library also depends on the C compiler and the C library of the build
-machine: the manifest states the linker, and another machine can produce other
-bytes from the same source. Full
+bytes. zig brings its own C library interface, so the library does not depend on the
+C compiler or the C library of the build machine; it runs on glibc 2.28 or later.
+The manifest states the Go and zig versions of the two binaries. Full
 binding qualification runs against an installed wheel, never a source-tree
 client import. Its evidence is bound to the exact client, manifest, worker,
 library, corpus and oracle. Installation is a separate authorized package operation.
@@ -61,7 +67,7 @@ vulnerability reporting channel must be enabled before a public push or tag.
 
 ## Python compatibility qualification
 
-Build with the qualified CPython 3.14 backend. The 0.6.0 wheel supports
+Build with the qualified CPython 3.14 backend. The 0.7.0 wheel supports
 CPython 3.12, 3.13 and 3.14 on Linux/amd64. `make build` performs the offline
 build. `make test` prepares the pinned fixtures, verifies provenance, runs
 `go test` and `go vet`, and runs unittest discovery using `PYTHON` and the
@@ -77,7 +83,7 @@ runs `scripts/qualify_compat.py` against its installed wheel and these same
 expectations. No reference is imported into the target interpreter; oracle
 preparation and parsing stay outside full-route P4 timings.
 
-Each minor needs its own lifecycle, 3,874 parity, 442 P4 and 40,000 differential
+Each minor needs its own lifecycle, 4,462 parity, 478 P4 and 40,000 differential
 comparison receipts. Do not advertise a target that failed qualification. Publication needs independent
 review and its own approval; consumer adoption remains separately owned.
 
@@ -91,12 +97,12 @@ python3.14 scripts/canonical_results.py --kind differential --output tmp/oracle/
 The files use exclusive creation. Preserve their `.meta.json` files and exact
 hashes; a partial run must be removed deliberately before a new preparation.
 For each minor, select the installed wheel through `PYTHONPATH` and run both
-campaigns. For example, with the installed target `compat-060`:
+campaigns. For example, with the installed target `compat-070`:
 
 ```sh
-PYTHONPATH=tmp/delivery-work/installed/compat-060 python3.12 scripts/qualify_compat.py \
+PYTHONPATH=tmp/delivery-work/installed/compat-070 python3.12 scripts/qualify_compat.py \
   --oracle tmp/oracle/corpus.jsonl --output tmp/qualification-3.12.json
-PYTHONPATH=tmp/delivery-work/installed/compat-060 python3.12 scripts/qualify_compat.py \
+PYTHONPATH=tmp/delivery-work/installed/compat-070 python3.12 scripts/qualify_compat.py \
   --oracle tmp/oracle/differential.jsonl --output tmp/differential-3.12.json
 ```
 
@@ -107,23 +113,24 @@ matrix. Legacy direct-reference scripts refuse non-3.14 interpreters.
 
 ## Node/TypeScript preparation
 
-The local Node package is aligned at 0.6.0 (worker release 0.6.0) and supports Node >=24 on Linux/x64,
+The local Node package is aligned at 0.7.0 (worker release 0.7.0) and supports Node >=24 on Linux/x64,
 qualified on installed Node 26.13.1. The build uses Node's built-in TypeScript
 type erasure, requires no fetched build tool or runtime dependency, and copies
 worker/manifest bytes from the exact Python wheel. Type declarations are checked
 with installed TypeScript 6.0.3. Earlier Node versions are not qualified.
 
 The repository's `mise.toml` selects Node 26.13.1 and TypeScript 6.0.3 for
-commands run inside the checkout, so `make test` and the commit gate do not take
-the host's global versions. This holds where `node` and `tsc` resolve through
-mise: its shims ahead of any other `node` or `tsc` on `PATH`, or `mise activate`
-in the shell. Install both with `mise install`, through Safe.
+commands run inside the checkout, as it does Go and zig, so `make test` and the
+commit gate do not take the host's global versions. This holds where the tools
+resolve through mise: its shims ahead of any other `node`, `tsc`, `go` or `zig` on
+`PATH`, or `mise activate` in the shell. Install the four with `mise install`,
+through Safe.
 `tests/test_toolchain.py` fails when `mise.toml` and the versions
 `scripts/test_node.py` asserts differ.
 
 `make build-python` builds the wheel without requiring Node; `make build-node`
 builds the Node artifact from an existing exact wheel. Aggregate `make build`
-builds both wheel and deterministic `dist/superbiche-private-caviar-0.6.0.tgz`;
+builds both wheel and deterministic `dist/superbiche-private-caviar-0.7.0.tgz`;
 `make test` includes the existing Python/native gates and source Node lifecycle
 and declaration tests. Those source tests are preparation, not installed evidence.
 The package API and event-loop deadline limitation are in `node/README.md`.
@@ -154,7 +161,7 @@ node scripts/qualify_node.mjs "$PWD/tmp/delivery-work/installed/node/node_module
 ```
 
 The drivers stream expectations and never print payload values. Corpus runs
-3,874 comparisons and every one of 442 P4 rows, one warmup then median of 30
+4,462 comparisons and every one of 478 P4 rows, one warmup then median of 30
 full-route calls. Differential runs 10,000 deterministic cases / 40,000
 comparisons. Run `python3 scripts/finalize_node.py` to bind `docs/node-results.json` to the
 exact rebuilt tarball/member hashes, both campaign result hashes and installed
@@ -172,7 +179,7 @@ Go binaries or probes that spawn the worker. Normal host exit cleanup, stopped
 worker deadlines, parallel progress and /proc executable leak checks are part
 of the lifecycle suite. Public publication and consumer adoption remain separate.
 
-The npm package version 0.6.0 equals `workerRelease` 0.6.0:
+The npm package version 0.7.0 equals `workerRelease` 0.7.0:
 only the worker field binds the manifest/ready identity. Private qualification
 prereleases rc.1/rc.2 remain immutable. The coordinator publishes the frozen
 stable artifact; one exact Safe install with `--ignore-scripts` and full installed
@@ -206,11 +213,14 @@ the rules, which must agree:
 | --- | --- | --- |
 | Specification | `docs/RULES.md` | The decision to change a rule |
 | Engine | `redact/` | The specification |
-| Python reference, the oracle | `fixtures/redact-v10.reference.*` | The specification alone, by an author who does not read the engine |
-| Corpus | `fixtures/redact-v10.corpus.*` | The specification; expected outputs checked against both |
+| Python reference, the oracle | `fixtures/redact-v13.reference.*` | The specification alone, by an author who does not read the engine |
+| Corpus | `fixtures/redact-v13.corpus.*` | The specification; expected outputs checked against both |
 
 A difference between the engine and the reference is a question about the
 specification: answer it there first, then correct the side that was wrong.
+
+The additions since redact-v10 share authors between the engine and the
+reference. Their agreement alone cannot establish that the rules are correct.
 
 `TestTheRulesDocument` compares the tables of `RULES.md` to the engine;
 `CAVIAR_WRITE_RULES=1 go test ./redact -run TestTheRulesDocument` writes them.
@@ -218,7 +228,7 @@ specification: answer it there first, then correct the side that was wrong.
 After a change, put the plaintext corpus and reference under `tmp/` and run:
 
 ```sh
-python3 scripts/pin.py --corpus tmp/redact-v10-corpus.jsonl --reference tmp/redact-v10-reference.py
+python3 scripts/pin.py --corpus tmp/redact-v13-corpus.jsonl --reference tmp/redact-v13-reference.py
 ```
 
 It encodes the fixtures and writes every pin: `docs/UPSTREAM.json`,

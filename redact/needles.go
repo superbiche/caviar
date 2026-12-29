@@ -51,7 +51,7 @@ var needleSets []needleSet
 // index folds ASCII letters only: a needle with another letter lists both cases.
 func addNeedles(lits []string, ci bool) needleGroup {
 	for _, lit := range lits {
-		if len(lit) < needleWindow || len(lit) > math.MaxUint8 || (ci && lit != asciiLower(lit)) {
+		if len(lit) < needleWindow-1 || len(lit) > math.MaxUint8 || (ci && lit != asciiLower(lit)) {
 			panic("redact: unusable needle " + lit)
 		}
 		if needleAnchor(lit) != needleAnchor(lits[0]) {
@@ -83,6 +83,7 @@ type needle struct {
 // needles of its own rows only.
 type needleTable struct {
 	needles []needle
+	pairs   bool                    // at least one two-byte needle needs a final partial window
 	slots   [1 << needleBits]uint16 // window hash -> 1 + bucket, 0 when no needle is anchored there
 	buckets [][]int                 // needles by bucket, longest first
 }
@@ -112,7 +113,25 @@ func (t *needleTable) add(lit string, ci bool, g needleGroup) {
 	}
 	id := len(t.needles)
 	t.needles = append(t.needles, needle{lit: lit, ci: ci, anchor: needleAnchor(lit), groups: []needleGroup{g}})
-	slot := needleSlot(window(lit[needleAnchor(lit):]))
+	// Index a pair under every possible folded third byte. Only table
+	// construction pays for expansion. Collection checks the literal itself,
+	// and each bucket must contain the pair just once even on a hash collision.
+	if len(lit) == needleWindow-1 {
+		t.pairs = true
+		seen := make(map[uint32]bool)
+		for c := range 256 {
+			slot := needleSlot(uint32(lit[0]) | uint32(lit[1])<<8 | uint32(c)<<16)
+			if !seen[slot] {
+				t.insert(slot, id)
+				seen[slot] = true
+			}
+		}
+		return
+	}
+	t.insert(needleSlot(window(lit[needleAnchor(lit):])), id)
+}
+
+func (t *needleTable) insert(slot uint32, id int) {
 	b := t.slots[slot]
 	if b == 0 {
 		t.buckets = append(t.buckets, nil)
@@ -175,7 +194,7 @@ func (ix *needleIndex) build(t *needleTable, s string) {
 // scan lists the needles of read, the text s or its folded copy, and reports
 // whether read holds a byte outside ASCII.
 func (ix *needleIndex) scan(t *needleTable, read, s string, shifts []foldShift) bool {
-	if len(read) < needleWindow {
+	if len(read) < needleWindow-1 {
 		return !isASCII(read)
 	}
 	w := uint32(read[0])<<8 | uint32(read[1])<<16
@@ -186,6 +205,13 @@ func (ix *needleIndex) scan(t *needleTable, read, s string, shifts []foldShift) 
 		w = w>>8 | uint32(c)<<16
 		if b := t.slots[(w|foldWindow)*needleMul>>(32-needleBits)]; b != 0 {
 			ix.collect(t, read, i-(needleWindow-1), t.buckets[b-1], s, shifts)
+		}
+	}
+	// Pad the last pair for lookup only. collect rejects longer needles
+	// because their end would be outside read.
+	if t.pairs {
+		if b := t.slots[needleSlot(w>>8)]; b != 0 {
+			ix.collect(t, read, len(read)-2, t.buckets[b-1], s, shifts)
 		}
 	}
 	return seen >= 0x80

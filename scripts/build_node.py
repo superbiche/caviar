@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Michel Tomas
 """Deterministic dependency-free Node archive using the exact wheel payload."""
-import gzip
 import hashlib
 import io
 import json
@@ -12,6 +11,7 @@ import subprocess
 import tarfile
 import zipfile
 import tomllib
+from archives import gzip_stored
 ROOT = Path(__file__).resolve().parents[1]
 
 def build():
@@ -53,8 +53,7 @@ def build():
             info.mode = 0o755 if name.endswith('caviar-redact-worker') else 0o644
             archive.addfile(info, io.BytesIO(members[name]))
     artifact = ROOT / ('dist/superbiche-private-caviar-' + package_version + '.tgz')
-    with artifact.open('wb') as out, gzip.GzipFile(filename='', mode='wb', fileobj=out, mtime=0) as compressed:
-        compressed.write(payload.getvalue())
+    artifact.write_bytes(gzip_stored(payload.getvalue()))
     receipt = {'package_name': package['name'], 'artifact_file': artifact.name, 'version': package_version, 'worker_release': version, 'node': 'v26.13.1', 'artifact_sha256': hashlib.sha256(artifact.read_bytes()).hexdigest(),
                'worker_sha256': pins['sha256'], 'manifest_sha256': hashlib.sha256(manifest).hexdigest(),
                'members': {n: hashlib.sha256(b).hexdigest() for n, b in members.items()}}

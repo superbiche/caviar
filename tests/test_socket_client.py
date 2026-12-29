@@ -19,7 +19,7 @@ from unittest import mock
 from caviar_redact import Client, CaviarError, max_value_bytes
 from caviar_redact import socket_client as transport
 
-IDENTITY = {"release": "0.6.0", "rules": "redact-v10", "source": "a" * 40, "corpus": "b" * 64}
+IDENTITY = {"release": "0.7.0", "rules": "redact-v13", "source": "a" * 40, "corpus": "b" * 64}
 RULE_PROFILE = {"name": "full-1", "digest": "c" * 64}
 MANIFEST = {"rule_profiles": {"full-1": RULE_PROFILE["digest"]}}
 
@@ -41,7 +41,7 @@ def read(peer):
 
 def write(peer, value):
     raw = json.dumps(value).encode()
-    peer.sendall(struct.pack(">Q", len(raw)) + raw)
+    peer.sendall(struct.pack(">Q", len(raw)) + raw, socket.MSG_NOSIGNAL)
 
 
 def socket_directory():
@@ -161,7 +161,9 @@ class Service:
                     write(peer, dict({k: request[k] for k in ("connection", "generation", "id")},
                                      kind="result", result=request[request["mode"]],
                                      hits=[], findings=[], findings_omitted=0))
-                peer.sendall(self.tail)
+                # The client may be gone. Its SIGPIPE, which even an empty send
+                # raises, would pass for one of the client's in this process.
+                peer.sendall(self.tail, socket.MSG_NOSIGNAL)
             except (EOFError, OSError):
                 pass  # The client closed first.
 

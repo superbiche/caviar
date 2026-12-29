@@ -1,8 +1,11 @@
-# The tool versions scripts/test_node.py asserts, selected for this checkout
-# so that `make test` and the commit gate use them where node and tsc resolve
+# The tools of the build and of the tests, selected for this checkout so that
+# `make build`, `make test` and the commit gate use them where they resolve
 # through mise (its shims first on PATH, or `mise activate`), whatever the
-# host's global versions are (#2513). tests/test_toolchain.py keeps the two
-# in step.
+# host's packages and global versions are. scripts/build.py reads go and zig
+# here and refuses any other version (#2193). scripts/test_node.py asserts node
+# and tsc, and tests/test_toolchain.py keeps those two in step (#2513).
 [tools]
+go = "1.26.12"
 node = "26.13.1"
 "npm:typescript" = "6.0.3"
+zig = "0.17.1"

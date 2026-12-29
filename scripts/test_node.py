@@ -31,7 +31,7 @@ def run(installed=False):
     env=dict(os.environ,CAVIAR_NODE_PACKAGE=str(package))
     bounded(['node','--test','scripts/test_emit_node.mjs'],env)
     bounded(['node','--test','node/test/client.test.mjs'],env)
-    bounded(['node','node/test/incidents.mjs'],env)
+    bounded(['node','node/test/incidents.mjs'],env,110)
     fixture=ROOT/'node/test/types.ts'
     if installed:
         fixture=ROOT/'tmp/ts/types-installed.mts'

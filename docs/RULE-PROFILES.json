@@ -138,10 +138,13 @@
         "octopus-key",
         "zoho-token",
         "bitwarden-token",
-        "paseto-token"
+        "paseto-token",
+        "warden-token",
+        "memoire-token",
+        "jwt"
       ],
-      "rules": "redact-v10",
-      "source": "8c249e7f5b4051b6b7897c23dc4c661b1179f388"
+      "rules": "redact-v13",
+      "source": "9b35329f294c662e73abb87678d6b4a929277e41"
     },
     "full-1": {
       "name": "full-1",
@@ -313,10 +316,12 @@
         "named-secret",
         "jwk-private",
         "cli-flag-secret",
-        "named-secret"
+        "named-secret",
+        "warden-token",
+        "memoire-token"
       ],
-      "rules": "redact-v10",
-      "source": "8c249e7f5b4051b6b7897c23dc4c661b1179f388"
+      "rules": "redact-v13",
+      "source": "9b35329f294c662e73abb87678d6b4a929277e41"
     }
   },
   "schema": "caviar-rule-profiles/1"

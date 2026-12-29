@@ -30,21 +30,24 @@ func rulesBlocks() map[string]string {
 		return code(lines)
 	}
 
-	var rows []string
-	for _, sh := range shapes {
-		var options []string
-		for _, o := range []struct {
-			on   bool
-			name string
-		}{{sh.group > 0, "group"}, {sh.closed, "closed"}, {sh.before != nil, "edge"}, {sh.accept != nil, "check"}} {
-			if o.on {
-				options = append(options, o.name)
+	table := func(shapes []shape) string {
+		var rows []string
+		for _, sh := range shapes {
+			var options []string
+			for _, o := range []struct {
+				on   bool
+				name string
+			}{{sh.group > 0, "group"}, {sh.closed, "closed"}, {sh.before != nil, "edge"}, {sh.accept != nil, "check"}} {
+				if o.on {
+					options = append(options, o.name)
+				}
 			}
+			if options == nil {
+				options = []string{"-"}
+			}
+			rows = append(rows, fmt.Sprintf("%-20s %-16s %s", sh.id, strings.Join(options, ","), sh.body))
 		}
-		if options == nil {
-			options = []string{"-"}
-		}
-		rows = append(rows, fmt.Sprintf("%-20s %-16s %s", sh.id, strings.Join(options, ","), sh.body))
+		return code(rows)
 	}
 	var commands []string
 	for _, c := range commandFlags {
@@ -58,8 +61,10 @@ func rulesBlocks() map[string]string {
 		commands = append(commands, strings.TrimRight(line, " "))
 	}
 	return map[string]string{
-		"shapes":   code(rows),
-		"commands": code(commands),
+		"masks":       patterns([][2]any{{"mask", masks}}),
+		"shapes":      table(shapes),
+		"last-shapes": table(lastShapes),
+		"commands":    code(commands),
 		"names": "\n" + list("anchors", nameAnchors) + list("qualifiers", nameQualifiers) + list("not a token", notTokens) + list("not a password", notPasses) + list("strong", strongNames) +
 			list("glued", gluedNames) + list("holder", passHolders) + list("not a secret key", notSecretKeys) + list("label", labels) + list("reader", readers),
 		"patterns": patterns([][2]any{{"tag pair", tagPair}, {"pair value", pairValue}, {"typed value", typedValue}, {"fallback", fallback}, {"assignment", assignSep}, {"table", tableSep}, {"prose", proseSep},
@@ -68,7 +73,7 @@ func rulesBlocks() map[string]string {
 		"guards": patterns([][2]any{{"template", references}, {"shell expansion", expansions}, {"elsewhere", elsewhere}, {"placeholder", placeholders}, {"regular expression", patternsValue}, {"opened", opened}, {"call", calls},
 			{"cursor", cursorName}, {"csrf", csrfName}, {"request", requestName}, {"describing", describingName}, {"variable", variableName}, {"address", addressName}, {"kubernetes object", objectName}, {"systemd load", loadName},
 			{"owner", ownerName}, {"plain word", plainWord}, {"plain setting", plainSetting}, {"plain label", plainLabel}, {"plain address", plainAddress}, {"loaded path", loadedPath},
-			{"link start", linkStart}, {"link", linkText}, {"link separator", linkSep}, {"lifetime name", lifetimes}, {"lifetime", hourValue}, {"link value", linkValue}}) +
+			{"link start", linkStart}, {"link", linkText}, {"link separator", linkSep}, {"lifetime name", lifetimes}, {"lifetime", hourValue}, {"link value", linkValue}, {"signature", signature}}) +
 			"\n" + list("verdict", keys(verdictWord)) + list("subject", keys(subjectWord)),
 		"structural": "`" + strings.Join(keys(structuralRules), "`, `") + "`",
 	}

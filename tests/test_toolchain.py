@@ -1,10 +1,18 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Michel Tomas
-"""The repository selects the tool versions its Node lifecycle test asserts (#2513)."""
+"""The repository selects the compilers of its build (#2193) and the tool versions
+its Node lifecycle test asserts (#2513)."""
 import ast
+import importlib.util
+import json
+import sys
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
+
+import caviar_redact
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,7 +34,48 @@ def asserted_pins():
     return found
 
 
+def builder():
+    """scripts/build.py as a module; its imports are its neighbours."""
+    spec = importlib.util.spec_from_file_location("caviar_build", ROOT / "scripts/build.py")
+    module = importlib.util.module_from_spec(spec)
+    with mock.patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
+        spec.loader.exec_module(module)
+    return module
+
+
 class ToolchainTests(unittest.TestCase):
+    def test_build_takes_its_compilers_from_mise(self):
+        tools = tomllib.loads((ROOT / "mise.toml").read_text())["tools"]
+        for name in ("go", "zig"):
+            self.assertRegex(tools.get(name, ""), r"\A[0-9]+\.[0-9]+\.[0-9]+\Z", name + " needs one exact version")
+        self.assertEqual(builder().compilers(), {"go": f"go version go{tools['go']} linux/amd64", "zig": tools["zig"]})
+
+    def test_build_refuses_a_compiler_that_is_not_the_pinned_one(self):
+        build = builder()
+        pinned = build.compilers()["go"]
+        with tempfile.TemporaryDirectory(prefix="caviar-toolchain-") as directory:
+            def answer():
+                return build.installed(["go", "version"], pinned, directory, {"PATH": directory})
+            with self.assertRaisesRegex(SystemExit, "missing.*mise.toml pins"):
+                answer()
+            compiler = Path(directory) / "go"
+            for version, accepted in ((pinned, True), (pinned.replace(" linux", "-X:nodwarf5 linux"), False), ("", False)):
+                compiler.write_text(f"#!/bin/sh\necho '{version}'\n")
+                compiler.chmod(0o755)
+                with self.subTest(version=version):
+                    if accepted:
+                        self.assertEqual(answer(), pinned)
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "mise.toml pins"):
+                            answer()
+
+    def test_artifacts_record_the_pinned_compilers(self):
+        build = builder()
+        pinned = build.compilers()
+        manifest = json.loads((Path(caviar_redact.__file__).parent / "_bin/manifest.json").read_text())
+        self.assertEqual((manifest["compiler"], manifest["library"]["linker"]),
+                         (pinned["go"], f"zig {pinned['zig']} {build.LIBRARY_TARGET}"))
+
     def test_mise_selects_the_versions_test_node_asserts(self):
         pins = asserted_pins()
         self.assertEqual(len(pins), 1, "scripts/test_node.py must assert the node and tsc versions exactly once")

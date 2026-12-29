@@ -39,6 +39,11 @@ func fastWitnesses() map[string]string {
 		"cloudflare-token":          "cfut" + "_" + synth(93, 40, cAlnum) + synth(94, 8, cHex),
 		"gemini-auth-key":           "AQ" + "." + synth(95, 50, cB64URL),
 		"antiphon-capability-token": "antiphon" + "_cap_" + synth(96, 43, cB64URL),
+		// redact-v13: credentials of the fleet's own services.
+		"jwt":           jwtShape(97, 120, 86),
+		"vault-token":   "hvs" + "." + synth(98, 95, cB64URL),
+		"warden-token":  "wds" + "." + synth(99, 64, cB64URL),
+		"memoire-token": "mem" + "_" + synth(100, 64, cHex),
 	}
 }
 
@@ -163,7 +168,11 @@ func TestProfileIdentityAndRefusal(t *testing.T) {
 	a, _ := ProfileDescriptor("fast-1", "source-a")
 	whole, _ := ProfileDescriptor("full-1", "source-a")
 	left := whole["ordered_rules"].([]string)
-	for _, id := range a["ordered_rules"].([]string) { // an ordered subset of full-1
+	selected := a["ordered_rules"].([]string)
+	if selected[len(selected)-1] != "jwt" || slices.Index(selected, "jwt") != len(selected)-1 {
+		t.Fatal("fast-1 reads jwt once, after every other row")
+	}
+	for _, id := range selected[:len(selected)-1] { // an ordered subset of full-1
 		at := slices.Index(left, id)
 		if at < 0 || structuralRules[id] {
 			t.Fatalf("%s: not in full-1, or it reads the text around a credential", id)

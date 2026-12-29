@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Michel Tomas
 
-// Package redact implements the redact-v10 rules, stated in docs/RULES.md.
+// Package redact implements the redact-v13 rules, stated in docs/RULES.md.
 // Detection uses explicit patterns and bounded capture procedures, without
 // entropy guessing or language-model calls. The hash-pinned corpus and Python
 // reference are reproducible conformance inputs (see docs/DEVELOPMENT.md).
@@ -75,7 +75,7 @@ import (
 
 // RulesVersion identifies the rule set used for audit metadata.
 // Bump on any rule change so audit metadata identifies the applied rules.
-const RulesVersion = "redact-v10"
+const RulesVersion = "redact-v13"
 
 const (
 	// Floor is the minimum value length (code points) of the assignment,
@@ -256,8 +256,26 @@ var (
 	scalarRe  = regexp.MustCompile(`^[^,}\]` + wsChars + `]+`)
 
 	completeReference = regexp.MustCompile(`^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$\{\{[^{}]*\}\}|\$\([^()]*\)|\{\{[^{}]*\}\}|\{env:[^{}]+\}|<[^<>]+>|%[A-Za-z_][A-Za-z0-9_]*%|op://[^` + wsChars + `]+)$`)
-	asterisks         = regexp.MustCompile(`^\*{3,}$`)
+
+	// masks is a value that something masked before: stars, a word in brackets
+	// (a blank can cut it), or a mark of Hermes Agent, as it is or in a JSON
+	// string. Only the exact marks count. A looser form would let a tool hide a
+	// credential in one: `«redacted:<token>»` is read as any other value.
+	masks = regexp.MustCompile(`^(?:\*{3,}|\[(?i:redacted(?: private key)?|filtered|masked|hidden)|` +
+		`(?:«|\\+u00[aA][bB])redacted(?:-secret|-vault-secret|:secret-source|:(?:` + strings.Join(hermesLabels, "|") + `)(?:…|\\+u2026))(?:»|\\+u00[bB][bB]))[.,;)\]}]*$`)
 )
+
+// hermesLabels are the prefixes that Hermes Agent leaves in its marks to tell
+// what it masked, `«redacted:ghp_…»`: all of them, as its agent/redact.py lists
+// them. A mark with a label that is not here is masked again.
+var hermesLabels = []string{
+	"1//0", "AIza", "AKIA", "AQ", "GOCSPX-", "GR1348941", "SG", "am_", "bb_live_", "brv_", "ctx7sk-", "doo_v1_",
+	"dop_v1_", "exa_", "fal_", "fc-", "fpk_", "fw-", "fw_", "gAAAA", "gho_", "ghp_", "ghr_", "ghs_",
+	"ghu_", "github_pat_", "glagent-", "glc_eyJ", "glcbt-", "gldt-", "glffct-", "glft-", "glimt-", "gloas-", "glpat-", "glptt-",
+	"glrt-", "glrtr-", "glsa_", "glsoat-", "glwt-", "gsk_", "hf_", "hsk-", "mem0_", "npm_", "ntn_", "pk-lf-",
+	"pplx-", "pypi-", "r8_", "retaindb_", "rk_live_", "sk-", "sk_", "sk_live_", "sk_test_", "syt_", "tvly-", "xai-",
+	"xapp-", "xox", "ya29",
+}
 
 var placeholderPrefixes = []string{"changeme", "change-me", "placeholder", "example", "xxxxx", "dummy", "your-", "your_"}
 
@@ -265,7 +283,6 @@ var placeholderPrefixes = []string{"changeme", "change-me", "placeholder", "exam
 // or a log prints instead of a value.
 var placeholderWords = map[string]bool{
 	"required": true, "optional": true, "undefined": true, "redacted": true,
-	"[redacted]": true, "[filtered]": true, "[masked]": true, "[hidden]": true,
 }
 
 // marked reports whether v carries a [REDACTED: marker (P0 containment check:
@@ -286,7 +303,7 @@ func exempt(value string) bool {
 	if strings.IndexByte("${<%o", c) >= 0 && completeReference.MatchString(v) {
 		return true
 	}
-	if c == '*' && asterisks.MatchString(v) {
+	if (c == '*' || c == '[' || c == '\\' || c == "«"[0]) && masks.MatchString(v) {
 		return true
 	}
 	lower := pyLower(v)
@@ -1446,7 +1463,7 @@ var (
 			}
 			return []int{m[1]}
 		}})
-	scanSignedURLParam  = newCandidateScan(candidateSpec{body: `(?i)((?:[?&#]|&amp;?|&#0*38;?|&#x0*26;?|\\u0026)(?:X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token|X-Goog-Signature|signature|sig|code|pwd|auth|key)=)([^&` + wsChars + `"'\\<>]+)`, needles: signedURLNeedles(), ci: true})
+	scanSignedURLParam  = newCandidateScan(candidateSpec{body: `(?i)((?:[?&#]|&amp;?|&#0*38;?|&#x0*26;?|\\u0026)(?:X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token|X-Goog-Signature|signature|sig|code|pwd|auth|key)=)([^&` + wsChars + `"'\\<>` + "`" + `]+)`, needles: signedURLNeedles(), ci: true}) // a backtick ends the link: inline code
 	scanBearerHeader    = newCandidateScan(candidateSpec{body: `(?i)(authorization` + ws + `*[:=]` + ws + `*"?bearer` + ws + `+)([A-Za-z0-9._~+/-]{8,}=*)`, needles: []string{"authorization"}, ci: true, wordStart: true})
 	scanBareBearerToken = newCandidateScan(candidateSpec{body: `(?i)(?:bearer[ \t]+([A-Za-z0-9._~+/-]{16,}=*)|token[ \t]+([A-Za-z0-9._~+/-]{20,}=*))`, needles: []string{"bearer", "token"}, ci: true, wordStart: true})
 	scanHeaderPrefix    = newCandidateScan(candidateSpec{body: `(?im)` + headerNames + ws + `*:[ \t]*(?:(?:basic|bearer|token|digest)[ \t]+)?`, needles: headerNeedles, ci: true, wordStart: true})
@@ -1497,6 +1514,7 @@ type rule struct {
 	fallbackGroup int            // alternative capture when group did not participate
 	floor         int
 	apply         applyFunc
+	last          bool // one of the last shapes
 }
 
 // rowLocator is the locator of a row: a row whose needles are absent is not run.
@@ -1573,7 +1591,13 @@ func (r *Redactor) rules() []rule {
 
 // String redacts one plain-text document and reports per-rule hit counts. The
 // error is ErrDepth: no partially redacted result is returned; caller policy reports it.
-func (r *Redactor) String(s string) (string, []Hit, error) {
+func (r *Redactor) String(s string) (string, []Hit, error) { return r.text(s, nil) }
+
+// text is String. named, when it is not nil, tells whether the name of the text
+// makes it a credential as a whole. It is asked when no row but the last shapes
+// finds anything in the text, and before they run: what they would replace must
+// not be observed when the whole is.
+func (r *Redactor) text(s string, named func() bool) (string, []Hit, error) {
 	if len(s) < MinMatchChars*utf8.UTFMax && runeLen(s) < MinMatchChars { // no rule can change a shorter document
 		return s, nil, nil
 	}
@@ -1582,6 +1606,12 @@ func (r *Redactor) String(s string) (string, []Hit, error) {
 	defer d.release()
 	for i := range r.table {
 		ru := &r.table[i]
+		if ru.last && named != nil {
+			if d.s == s && named() {
+				return r.appliedMarker("named-secret", s), []Hit{{"named-secret", 1}}, nil
+			}
+			named = nil
+		}
 		if ru.locator().absent(d) {
 			continue
 		}
@@ -1699,7 +1729,11 @@ func (r *Redactor) Value(v any) (any, []Hit, error) {
 }
 
 func (r *Redactor) stringInto(v string, counts map[string]int) (string, error) {
-	s, hits, err := r.String(v)
+	return r.textInto(v, nil, counts)
+}
+
+func (r *Redactor) textInto(v string, named func() bool, counts map[string]int) (string, error) {
+	s, hits, err := r.text(v, named)
 	if err != nil {
 		return "", err
 	}
@@ -1719,6 +1753,50 @@ func (r *Redactor) whole(val, ruleID string, counts map[string]int) (string, err
 	return r.stringInto(val, counts)
 }
 
+// keys names the entries of an object after redaction, each by its own name.
+// Two keys can redact to one text: a raw token beside the marker that a first
+// pass left for it. Keeping that text for both would lose an entry, and an
+// error would make the caller keep the original, with the token in it. So a key
+// that redaction changed, and whose new text is taken, gets the first free
+// `#2`, `#3`, … after it. A key that redaction leaves as it was keeps its name.
+// The others are named in the order of their original text, whatever the order
+// of the object.
+func (r *Redactor) keys(object map[string]any, counts map[string]int) (map[string]string, error) {
+	names := make(map[string]string, len(object))
+	var changed []string
+	for k := range object {
+		name, err := r.stringInto(k, counts)
+		if err != nil {
+			return nil, err
+		}
+		names[k] = name
+		if name != k {
+			changed = append(changed, k)
+		}
+	}
+	if len(changed) == 0 {
+		return names, nil
+	}
+	taken := make(map[string]bool, len(object))
+	for k, name := range names {
+		if name == k {
+			taken[name] = true
+		}
+	}
+	sort.Strings(changed)
+	last := map[string]int{} // the last number given after a text: the search goes on from it (P4)
+	for _, k := range changed {
+		base := names[k]
+		name := base
+		for n := max(last[base], 1) + 1; taken[name]; n++ {
+			name, last[base] = base+"#"+strconv.Itoa(n), n
+		}
+		taken[name] = true
+		names[k] = name
+	}
+	return names, nil
+}
+
 // walk is the structured walk (§Contract): depth counts the containers on the
 // path, root = 1; above holds the keys on it; underSecretKey is true for the
 // direct children of a map under a secret-named key.
@@ -1733,12 +1811,13 @@ func (r *Redactor) walk(v any, counts map[string]int, above []string, underSecre
 		if depth > MaxNesting {
 			return nil, fmt.Errorf("%w: container nesting deeper than %d", ErrDepth, MaxNesting)
 		}
+		names, err := r.keys(t, counts)
+		if err != nil {
+			return nil, err
+		}
 		out := make(map[string]any, len(t))
 		for k, val := range t {
-			nk, err := r.stringInto(k, counts)
-			if err != nil {
-				return nil, err
-			}
+			nk := names[k]
 			secretKey := !r.fast && secretKeyRe.MatchString(k)
 			if sv, ok := val.(string); ok && secretKey && guardedLeaf(t, above, k, sv) {
 				secretKey = false
@@ -1798,12 +1877,16 @@ func (r *Redactor) walk(v any, counts map[string]int, above []string, underSecre
 				out[nk] = w
 				continue
 			}
+			if sv, ok := val.(string); ok && !r.fast {
+				w, err := r.textInto(sv, func() bool { return r.namedLeaf(t, k, sv) }, counts)
+				if err != nil {
+					return nil, err
+				}
+				out[nk] = w
+				continue
+			}
 			_, isMap := val.(map[string]any)
 			w, err := r.walk(val, counts, append(above, k), secretKey && isMap, depth+1)
-			if sv, ok := val.(string); ok && err == nil && !r.fast && w == any(sv) && r.namedLeaf(t, k, sv) {
-				counts["named-secret"]++
-				w = r.appliedMarker("named-secret", sv)
-			}
 			if err != nil {
 				return nil, err
 			}
@@ -1814,14 +1897,18 @@ func (r *Redactor) walk(v any, counts map[string]int, above []string, underSecre
 		if depth > MaxNesting {
 			return nil, fmt.Errorf("%w: container nesting deeper than %d", ErrDepth, MaxNesting)
 		}
+		if t == nil {
+			return ([]any)(nil), nil
+		}
+		out := make([]any, len(t))
 		for i, val := range t {
 			w, err := r.walk(val, counts, above, false, depth+1)
 			if err != nil {
 				return nil, err
 			}
-			t[i] = w
+			out[i] = w
 		}
-		return t, nil
+		return out, nil
 	default:
 		return v, nil // includes json.Number, bool, nil — pass through bit-exact
 	}

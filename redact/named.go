@@ -43,7 +43,7 @@ const (
 
 // nameAnchors are what a name must hold to be read.
 var nameAnchors = []string{
-	"pass", "pwd", "secret", "token", "key", "credential", "mdp", "salt", "pepper", "psk", "_dsn", "_auth", "jwt", "bearer", "mnemonic", "seed_phrase", "seedphrase", "rootpw", "bindpw", "_pw", "_pat", "contrasena", "passwort", "kennwort", "masterauth"}
+	"pass", "pwd", "secret", "token", "key", "credential", "mdp", "salt", "pepper", "psk", "_dsn", "_auth", "jwt", "bearer", "mnemonic", "seed_phrase", "seedphrase", "pw", "_pat", "contrasena", "passwort", "kennwort", "masterauth"}
 
 var scanNames = newCandidateScan(candidateSpec{body: `(?i)[a-z]`, ci: true, needles: nameAnchors})
 
@@ -325,13 +325,59 @@ func wordList(v string) bool {
 
 // ------------------------------------------------------------------ the place
 
+// wide is a blank in the place of a name: French puts a no-break space, U+00A0
+// or U+202F, before a colon.
+const wide = `[ \t\x{a0}\x{202f}]`
+
+// wideBlank is the width of the blank that s starts with, 0 without one.
+func wideBlank(s string) int {
+	switch {
+	case s == "":
+		return 0
+	case s[0] == ' ' || s[0] == '\t':
+		return 1
+	case strings.HasPrefix(s, "\u00a0"):
+		return len("\u00a0")
+	case strings.HasPrefix(s, "\u202f"):
+		return len("\u202f")
+	}
+	return 0
+}
+
+// wideBlankEnd is where the blanks at i end.
+func wideBlankEnd(s string, i int) int {
+	for {
+		w := wideBlank(s[i:])
+		if w == 0 {
+			return i
+		}
+		i += w
+	}
+}
+
+// wideBlankStart is where the blanks before i start.
+func wideBlankStart(s string, i int) int {
+	for {
+		switch {
+		case i > 0 && (s[i-1] == ' ' || s[i-1] == '\t'):
+			i--
+		case strings.HasSuffix(s[:i], "\u00a0"):
+			i -= len("\u00a0")
+		case strings.HasSuffix(s[:i], "\u202f"):
+			i -= len("\u202f")
+		default:
+			return i
+		}
+	}
+}
+
 var (
 	pairValue   = regexp.MustCompile(`(?i)^(?:,\s*\\*"[a-z_]+\\*"\s*:\s*(?:true|false|null|\\*"[a-z_]{0,16}\\*")){0,2}\s*,?\s*(?:-\s*)?(?:\\*["'])?(?:value|defaultvalue|default_value|content|val)(?:\\*["'])?\s*[:=]\s*`)
-	typedValue  = regexp.MustCompile(`^(?:[ \t]*[?!]?:[ \t]*|[ \t]+)[A-Za-z_][A-Za-z0-9_.<>\[\]| ]{0,40}[ \t]=[ \t]*`)
-	fallback    = regexp.MustCompile(`^[ \t]*\]?\)?[ \t]*(?:\|\||\?\?|\?:|or)[ \t]*`)
-	assignSep   = regexp.MustCompile(`^[ \t]*\]?[ \t]*(?:=>|:=|=|:)[ \t]*`)
-	tableSep    = regexp.MustCompile(`^[ \t]*(?:\||│|┃|\t)[ \t]*`)
-	proseSep    = regexp.MustCompile(`^["'` + "`" + `*]{0,3}[ \t]+(?:is|est|was|are)[ \t]*:?[ \t]*`)
+	typedValue  = regexp.MustCompile(`^(?:` + wide + `*[?!]?:` + wide + `*|` + wide + `+)[A-Za-z_][A-Za-z0-9_.<>\[\]| ]{0,40}` + wide + `=` + wide + `*`)
+	fallback    = regexp.MustCompile(`^` + wide + `*\]?\)?` + wide + `*(?:\|\||\?\?|\?:|or)` + wide + `*`)
+	assignSep   = regexp.MustCompile(`^` + wide + `*\]?` + wide + `*(?:=>|:=|=|:)` + wide + `*`)
+	tableSep    = regexp.MustCompile(`^` + wide + `*(?:\||│|┃|\t)` + wide + `*`)
+	proseSep    = regexp.MustCompile(`^["'` + "`" + `*]{0,3}` + wide + `+(?:is|est|was|are)` + wide + `*:?` + wide + `*`)
 	blockScalar = regexp.MustCompile(`^[|>][-+]?[ \t]*\r?\n[ \t]+`)
 	tagPair     = regexp.MustCompile(`^</(?:name|key)>\s*<(?:value|string)>`)
 	blankCaller = regexp.MustCompile(`(?:^|[\s;])(?:ENV|SetEnv|config|fastcgi_param|uwsgi_param|set|SET|\\set|config set|CONFIG SET|requirepass|masterauth)[ \t]+$`)
@@ -395,10 +441,7 @@ func valuePlace(s string, rs, re int) (place, bool) {
 	if quote != 0 {
 		before -= 1 + depth
 	}
-	prev := before
-	for prev > 0 && (s[prev-1] == ' ' || s[prev-1] == '\t') {
-		prev--
-	}
+	prev := wideBlankStart(s, before)
 	switch rest[0] {
 	case '>': // <password>…</password>, <string name="password">…</string>
 		if before > 0 && (s[before-1] == '<' || quote != 0 && s[before-1] == '=') {
@@ -413,15 +456,15 @@ func valuePlace(s string, rs, re int) (place, bool) {
 	case '(': // setPassword("…")
 		if quote == 0 && !strings.Contains(s[rs:re], ".") || strings.LastIndexByte(s[rs:re], '.') >= 0 {
 			if n := normalName(s[rs+strings.LastIndexByte(s[rs:re], '.')+1 : re]); !readsSecret(n) {
-				return place{vs: blankEnd(s, i+1), quoted: true}, true
+				return place{vs: wideBlankEnd(s, i+1), quoted: true}, true
 			}
 		}
 		return place{}, false
 	case '\n', '\r', ',', ' ', '\t', '"', '\'', '\\':
 		// a name/value pair: the name is itself the value of a `name` key
 		key := prev
-		for key > 0 && strings.IndexByte(" \t\"'`\\", s[key-1]) >= 0 {
-			key--
+		for key > 0 && strings.IndexByte("\"'`\\", s[key-1]) >= 0 {
+			key = wideBlankStart(s, key-1)
 		}
 		if key > 0 && (s[key-1] == ':' || s[key-1] == '=') {
 			if m := matchAt(pairValue, s[:i+len(rest)], i); m != nil {
@@ -430,7 +473,7 @@ func valuePlace(s string, rs, re int) (place, bool) {
 		}
 	}
 	if quote != 0 && rest[0] == ',' && prev > 0 && (s[prev-1] == '(' || s[prev-1] == ',') { // define('X', 'v')
-		return place{vs: blankEnd(s, i+1), quoted: true}, true
+		return place{vs: wideBlankEnd(s, i+1), quoted: true}, true
 	}
 	if m := matchAt(typedValue, s[:i+len(rest)], i); m != nil {
 		return place{vs: m[1], quoted: true}, true
@@ -450,8 +493,8 @@ func valuePlace(s string, rs, re int) (place, bool) {
 	if m := matchAt(proseSep, rest, 0); m != nil {
 		return place{vs: i + m[1], prose: true}, true
 	}
-	if rest[0] == ' ' || rest[0] == '\t' {
-		vs := blankEnd(s, i)
+	if wideBlank(rest) > 0 {
+		vs := wideBlankEnd(s, i)
 		q := afterPrefix(s, vs)
 		for q < len(s) && q-vs < MaxEscapeBackslashes && s[q] == '\\' {
 			q++
@@ -850,7 +893,7 @@ func (r *Redactor) commandApply(d *document, counts map[string]int) (string, err
 						vs = blankEnd(s, vs+1)
 					}
 					if spaced && cmd.only == 'g' { // `mysql -p shop` asks for the password of the database
-						i = vs
+						i = vs - 1 // the next word can be a flag, which its blank tells: `mysql -p -p'…'`
 						continue
 					}
 					if a, b, quoted, ok := valueAt(s, place{vs: vs, loose: true}, false); ok && vs < end && !stops(vs) {
@@ -903,14 +946,19 @@ func (r *Redactor) commandApply(d *document, counts map[string]int) (string, err
 // ------------------------------------------------------------------ rows
 
 // lateRules are the rows that read what the rest of the table left: the shapes
-// (shapes.go), then the credential flags of commands and the credential names.
+// (shapes.go), the credential flags of commands, the credential names, and the
+// last shapes.
 func (r *Redactor) lateRules() []rule {
-	rows := make([]rule, 0, len(shapeRows)+3)
+	rows := make([]rule, 0, len(shapeRows)+len(lastShapeRows)+3)
 	rows = append(rows, rule{id: "pem-block", locate: scanKeyBlock, apply: r.keyBlockApply})
 	for i := range shapeRows {
 		rows = append(rows, rule{id: shapeRows[i].id, locate: shapeRows[i].scan, apply: r.shapeApply(&shapeRows[i])})
 	}
-	return append(rows,
+	rows = append(rows,
 		rule{id: "cli-flag-secret", locate: scanCommands, apply: r.commandApply},
 		rule{id: "named-secret", locate: scanNames, apply: r.namedApply})
+	for i := range lastShapeRows {
+		rows = append(rows, rule{id: lastShapeRows[i].id, locate: lastShapeRows[i].scan, apply: r.shapeApply(&lastShapeRows[i]), last: true})
+	}
+	return rows
 }

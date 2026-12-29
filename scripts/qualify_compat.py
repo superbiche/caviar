@@ -79,9 +79,11 @@ def run(args):
                             return call(row['data'])
                         except CaviarError as exc:
                             return exc.code
-                    if invoke() != expected:
+                    actual = invoke()
+                    if actual != expected:
                         result['mismatches'].append(dict(label, client=name))
-                        raise RuntimeError('installed oracle mismatch; values withheld')
+                        code = actual if isinstance(actual, str) else 'another output'  # an error code, never a value
+                        raise RuntimeError('installed oracle mismatch: ' + code + '; values withheld')
                     if kind == 'corpus' and row['perf']:
                         assert invoke() == expected, 'warmup mismatch'
                         durations = []
@@ -89,7 +91,7 @@ def run(args):
                             start = time.perf_counter_ns()
                             actual = invoke()
                             durations.append((time.perf_counter_ns() - start) / 1e6)
-                            assert actual == expected, 'timed mismatch'
+                            assert actual == expected, 'timed mismatch' + (': ' + actual if isinstance(actual, str) else '')
                         median = statistics.median(durations)
                         result[ROWS[name]].append(dict(label, bytes=row['bytes'], max_ms=row['max_ms'],
                             samples_ms=durations, median_ms=median, ratio=median / row['max_ms']))

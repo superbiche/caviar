@@ -1003,10 +1003,12 @@ func cliPrefixFinder(d *document) func(int) []int {
 }
 
 // gitlabInstancePrefixStart is the start of a GitLab job token whose `glcbt-`
-// is at f: an optional instance token prefix `<prefix>-` before it (at most 33
-// characters of [A-Za-z0-9_-], starting at a word boundary with an
-// alphanumeric). GitLab documents the prefix as configurable but not its
-// grammar; this bound is redact-v8's own.
+// is at f: an optional instance token prefix `<prefix>-` before it. The prefix
+// is at most 32 characters of [A-Za-z0-9_-] (33 with its hyphen), and starts at
+// a word boundary with an alphanumeric. A run of 33 or more without a hyphen in
+// it stays readable, and only the token after it is masked. This bound is the
+// rules' own: GitLab accepts an alphanumeric prefix of at most 20 characters
+// (app/models/application_setting.rb).
 func gitlabInstancePrefixStart(s string, f int) int {
 	if f == 0 || s[f-1] != '-' {
 		return f

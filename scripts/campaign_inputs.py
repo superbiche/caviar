@@ -10,6 +10,10 @@ their redact-v7 draws.
 redact-v10: four more cases in twenty (V10_CASES) are variants of what v10 adds:
 names, commands, sentences, tables, guards and cut or stretched credentials. They
 too have a private generator.
+
+redact-v13: one more case in twenty (V12_CASES) is a token of the fleet's own
+services at a boundary, or an object whose keys redact to one text. V12_LETTERS,
+which Unicode 15.1 and 16 added, are also in the alphabet of the random texts.
 """
 import json
 import random
@@ -104,6 +108,43 @@ def v10_text(i, corpus_inputs):
     return text
 
 
+V12_CASES = (11,)
+# Word characters of the reference's Unicode 16 that Unicode 15 does not have:
+# two letters, a decimal digit, a hieroglyph, an outlined digit, an ideograph.
+V12_LETTERS = "\u1c89\ua7cb\U00010d40\U00013460\U0001ccf0\U0002ebf0"
+
+
+def v12_text(i):
+    rng = random.Random(0xCA12 * 100003 + i)
+    walk = lambda n, alphabet=V8_B64: "".join(rng.choice(alphabet) for _ in range(n))
+    threshold = rng.choice((-1, 0, 0, 1, 24))
+
+    def token():
+        kind = rng.randrange(6)
+        if kind == 0:
+            return rng.choice(("wds.", "wdt.", "cws.", "wdx.")) + walk(40 + threshold)
+        if kind == 1:
+            return "mem_" + walk(40 + threshold, "0123456789abcdef")
+        if kind == 2:
+            return "eyJ" + walk(10 + threshold) + "." + walk(10 + threshold) + "." + walk(max(1, 5 + threshold))
+        if kind == 3:
+            return rng.choice(("hvs.", "hvb.", "hvr.", "s.")) + walk(20 + threshold)
+        if kind == 4:  # the bound of the instance prefix
+            return walk(rng.choice((1, 31, 32, 33, 34)), V8_ALNUM) + "-glcbt-" + walk(20 + threshold)
+        return "ghp_" + walk(36 + threshold, V8_ALNUM)
+
+    if rng.randrange(4) == 0:  # keys that redact to one text, or nearly
+        first, second = token(), token()
+        mark = "[REDACTED:" + rng.choice(("github-token", "warden-token")) + ":" + walk(8, "0123456789abcdef") + "]"
+        keys = [first, second, first + " " + mark, mark, mark + "#2", first + "#2", "note"]
+        rng.shuffle(keys)
+        return json.dumps({key: rng.choice(("a", second, 1)) for key in keys[:rng.randrange(2, 8)]}, ensure_ascii=rng.choice((True, False)))
+    letter = rng.choice(V12_LETTERS)
+    wrapper = rng.choice(("{}", "@{}", "{}@", "@{}@", "@ {} @", "-{}@", "{}-@", "x-api-key: {}", "API_TOKEN={}@", "@API_TOKEN={}", '{"note":"{}"}', "`{}`",
+                          "API_TOKEN={}:Ab3xyz9Q", "passphrase = Ab3xyz9Q:{}", "https://h.example/p?token={}.Ab3xyz9Q"))
+    return wrapper.replace("{}", token()).replace("@", letter)
+
+
 def materialize(seed):
     if "input" in seed:
         return seed["input"]
@@ -128,7 +169,7 @@ def generate(rng, i, corpus_inputs):
         text = rng.choice(corpus_inputs)
         for _ in range(rng.randrange(1, 4)):
             position = rng.randrange(len(text) + 1)
-            change = rng.choice(("\n", "\\n", "α", "ſ", "K", "-", "'", '"', " ", "token_", "API_KEY="))
+            change = rng.choice(("\n", "\\n", "α", "ſ", "K", "-", "'", '"', " ", "token_", "API_KEY=", *V12_LETTERS))
             text = text[:position] + change + text[position + rng.randrange(2):]
     elif kind == 0:
         text = rng.choice(prefixes) + rng.choice(keys) + rng.choice(separators) + quote + value + quote
@@ -147,12 +188,14 @@ def generate(rng, i, corpus_inputs):
     elif kind == 6:
         text = rng.choice(prefixes) + rng.choice(keys) + "=" + "wrap(" * rng.randrange(1, 100) + rng.choice(values) + ")" * rng.randrange(1, 100)
     else:
-        alphabet = "abcDEF019_.-=:;()[]{}'\"\\ \t\nαſKıİ"
+        alphabet = "abcDEF019_.-=:;()[]{}'\"\\ \t\nαſKıİ" + V12_LETTERS
         text = "".join(rng.choice(alphabet) for _ in range(rng.randrange(1, 256)))
     if i % 20 == 3:
         text = v8_text(i)
     if i % 20 in V10_CASES:
         text = v10_text(i, corpus_inputs)
+    if i % 20 in V12_CASES:
+        text = v12_text(i)
     if i % 137 == 0:
         text += "\n" + "token_ids " * 256
     assert len(text.encode()) <= TEXT_CAP

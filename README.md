@@ -29,7 +29,7 @@ configuration files, diffs, JSON payloads, transcripts.
 ### Go
 
 ```sh
-go get github.com/superbiche/caviar@v0.6.0
+go get github.com/superbiche/caviar@v0.7.0
 ```
 
 ```go
@@ -69,13 +69,13 @@ value looks like.
 
 ### Python
 
-The wheel is attached to the
-[GitHub release](https://github.com/superbiche/caviar/releases/tag/v0.6.0). It
+Download the wheel from the
+[GitHub release](https://github.com/superbiche/caviar/releases/tag/v0.7.0). It
 supports CPython 3.12 to 3.14 on Linux x86-64 and has no Python dependency. It
 bundles the Go engine twice: as a static worker process and as a shared library.
 
 ```sh
-pip install "https://github.com/superbiche/caviar/releases/download/v0.6.0/caviar_redact-0.6.0-py3-none-linux_x86_64.whl#sha256=b4dec784702dd9ea339fdc331d2698df9c603935c61f15f917b64904aed6eab7"
+pip install "https://github.com/superbiche/caviar/releases/download/v0.7.0/caviar_redact-0.7.0-py3-none-linux_x86_64.whl#sha256=c12982502413b5e8fd575d30371c638ba1b1247a6ee13fc76154afbc0332bd98"
 ```
 
 ```python
@@ -123,7 +123,7 @@ DB_PASSWORD=[REDACTED:env-secret-assignment:adcfd44b]
 
 It gives the same results, and several threads can call it at the same time. You
 give up three things: the deadline of a call, the separate process that holds the
-key, and use after a `fork`. It needs glibc 2.34 or later. The
+key, and use after a `fork`. It needs glibc 2.28 or later. The
 [Python guide](python/README.md#in-process-client) compares the two.
 
 ### Node
@@ -140,8 +140,8 @@ systemd socket service that owns the key, so that the clients never hold it. See
 
 ## What it detects
 
-The current rule table is `redact-v10`. The default profile, `full-1`, applies
-148 rules in a fixed order. [docs/RULES.md](docs/RULES.md) states every one of
+The current rule table is `redact-v13`. The default profile, `full-1`, applies
+150 rules in a fixed order. [docs/RULES.md](docs/RULES.md) states every one of
 them.
 
 | Kind | What it covers |
@@ -164,7 +164,9 @@ Some values are left readable on purpose:
 - values whose name says that they are no credential: the cursor of a list
   (`nextPageToken`), a CSRF token, the text of a validation error;
 - a signed S3 or Google Cloud Storage link that says that it stops working within
-  the hour;
+  the hour and has a signature field of at least 64 hexadecimal digits.
+  Caviar checks the format only. It does not verify the signature or the
+  contents of the session token in an eligible link.
 - assignment, header, flag and JSON values shorter than 8 characters.
 
 ## What it does not detect
@@ -205,31 +207,29 @@ in your own code.
 
 ## How it is tested
 
-Each release is qualified as an installed package, not from the source tree. The
-retained receipts for 0.6.0 are in [`docs/`](docs/):
+The 0.7.0 corpus has 2,002 cases. On CPython 3.12, 3.13 and 3.14,
+the installed worker and in-process clients each matched the Python reference
+on all 4,462 corpus comparisons and 40,000 randomized comparisons. All 478
+timed measurements per client and runtime stayed within budget. The additions
+to the reference and the Go engine share authors, so agreement alone cannot
+show which secrets the rules miss.
 
-| Check | Result |
-|---|---|
-| Conformance corpus against an independent Python reference | 3,874 of 3,874 comparisons identical, on each of CPython 3.12, 3.13, 3.14 and Node 26 |
-| Randomized differential campaign against the same reference | 40,000 comparisons per runtime, no difference |
-| Worst-case inputs of up to 320 KB, built to trigger slow scans | 442 of 442 measurements per runtime within their limit; the slowest median is 254 ms, for a 500 ms limit |
+The installed Node package passed the same 4,462 corpus comparisons, 40,000
+randomized comparisons and 478 timing checks on Node 26.13.1. The
+[Python receipts](docs/compatibility-results.json) and
+[Node receipts](docs/node-results.json) identify the exact artifacts tested.
 
-Every rule must run in time linear in the size of the input, and a test fails if
-one does not. The timings come from a machine under load and describe hostile
-inputs, not typical ones: on real command output, the median text of `full-1`
-takes 6 µs.
+For the 0.6.0 detection study, another model wrote 761 texts without seeing
+the repository. We ran both versions on those same texts using the in-process
+client. A text counts as protected only when all its labeled secrets disappear.
 
-The numbers of the table show that the engine applies its rules exactly. To
-measure what the rules catch, another model wrote 761 texts without seeing this
-repository, and nobody read them while the rules were written:
+| Profile | Protected in 0.6.0 | Protected in 0.7.0 | Ordinary texts changed in either version |
+|---|---|---|---|
+| `full-1` | 477 of 521 | 477 of 521 | 18 of 240 |
+| `fast-1` | 315 of 521 | 323 of 521 | 14 of 240 |
 
-| Profile | Texts with a secret where it is masked | Ordinary texts that lose something |
-|---|---|---|
-| `full-1` | 477 of 521 (92 %) | 18 of 240 |
-| `fast-1` | 315 of 521 (60 %) | 14 of 240 |
-
-With 0.5.2, `full-1` masked 339 of the 521 and damaged 23 of the 240. The set
-is synthetic and holds more rare formats than your logs do.
+The set is synthetic and includes many rare formats. It measures changes
+on a fixed sample. It cannot predict the miss rate on your logs.
 
 ## Identity and pinning
 
@@ -244,7 +244,7 @@ print(expected_identity()["release"], expected_identity()["rules"])
 ```
 
 ```text
-0.6.0 redact-v10
+0.7.0 redact-v13
 ```
 
 If you pin this identity in your own configuration, pin it again at **every**

@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.7.0
+
+- Rule table redact-v13, a rule identity change: consumers re-pin and requalify.
+  This combines the two unreleased candidates v11 and v12. `full-1` goes
+  from 148 to 150 rules and `fast-1` from 125 to 128.
+  - Password names ending in a separate `pw` component, including `userPw`,
+    now work consistently in text and in structured data.
+  - A no-break space (U+00A0 or U+202F) between a name and its sign is a blank, so
+    `full-1` masks the value of `Mot de passe : …` as French typography writes it
+    (#3503).
+  - `full-1` masks the password of a second glued flag in one MySQL command, as in
+    `mysql -p -p'…'` (#3504).
+  - `signed-url-param` stops at a backtick, so `full-1` also leaves a short-lived
+    link whole in inline code. A short-lived link now needs a signature of 64
+    hexadecimal digits or more: without one, every value under the names that sign
+    a link is masked as in any other link (#3505).
+  - No row masks again a value that is already a mask: stars, `[REDACTED]` and the
+    like, with the punctuation that follows them, and the exact marks of Hermes
+    Agent (`«redacted:secret-source»`, `«redacted:ghp_…»`). A mark with any other
+    text in it is still read as a value (#2383).
+  - `fast-1` now masks a JWT wherever it stands, as `full-1` does. An `x-api-key`
+    header that carries one passed through it whole (#2235).
+  - Both profiles mask the session tokens and tickets of Warden (`wds.`, `wdt.`,
+    and `cws.` of older versions) and the tokens that Memoire issues (`mem_`)
+    (#2235). These rows run last, so a value that redact-v10 masks whole stays
+    masked whole.
+  - Fix: `value()` lost an entry when two keys of an object became the same, such
+    as a raw token beside the marker that an earlier run had left for it. Every
+    entry now stays: the second key gets `#2`, the third `#3`
+    ([docs/RULES.md](docs/RULES.md#structured-values)) (#807).
+  - The corpus and the random campaign hold letters that Unicode 15.1 and 16
+    added, and the exact bound of the GitLab instance prefix (#2236).
+- Fix: redacting a structured value leaves the caller’s arrays intact, even on error.
+- Fix: `close()` ends a call of the Python clients that is about to wait for its
+  worker or its socket. That call slept until its deadline, and could then report
+  `worker_failure`, `artifact` or `deadline`. It now reports `closed` at once
+  (#804, #3701).
+- Fix: an interrupted socket call no longer leaves part of a frame on a connection
+  that the next call uses again (#3701).
+- The build takes Go 1.26.12 and zig 0.17.1 from `mise.toml` and refuses any other
+  version, so an upgrade of the system's packages changes nothing in it (#2193).
+  - zig replaces gcc for the shared library, whose bytes no longer depend on the
+    build machine. `InProcessClient` now runs on glibc 2.28 or later, instead of
+    2.34.
+  - The wheel and the npm archive no longer depend on the setuptools and the zlib of
+    the build machine. Their members are stored, not compressed: the wheel is about
+    8 MB instead of 3.3 MB.
+- Documentation: when to pin the identity again, and what the third-party notices
+  cover (#3462).
+- Tests: the incident, close and stalled-worker tests wait for outcomes, also on a
+  loaded machine (#2394, #2512, #2688).
+
 ## 0.6.0
 
 - Rule table redact-v10, a rule identity change: consumers re-pin and requalify.
@@ -144,17 +196,14 @@
 - Harden existing key-file loading and fixture Git-index isolation at their next-core-touch trigger.
 - Document the consumer-facing changes since interface draft 4 (context narrowing, 63-observation cap with leading metadata_incomplete, total-worker-loss busy/unavailable) in docs/SERVE.md.
 
-## Unreleased
-
-- Add the private Node/TypeScript Client and bounded Pool over the existing native worker, with installed corpus/P4/differential qualification.
-- Permit natural host exit with idle workers; match Python artifact errors before spawn, clarify Pool input stability and declare the internal protocol decoder.
-
 ## 0.4.0
 
 - Add `Pool`, a bounded pool of N serial workers for concurrent calls. Each
   client keeps its own worker process and trust-domain key copy; admission
   waits at most `acquire_timeout` before refusing `busy`. `close()` is terminal
   and idempotent. Adds `invalid_size` and `invalid_acquire_timeout` codes.
+- npm package `@superbiche-private/caviar` 0.4.0, published the day after the `v0.4.0` tag, which does not hold it: add the private Node/TypeScript Client and bounded Pool over the existing native worker, with installed corpus/P4/differential qualification.
+- Permit natural host exit with idle workers; match Python artifact errors before spawn, clarify Pool input stability and declare the internal protocol decoder.
 
 ## 0.3.1
 

@@ -259,3 +259,47 @@ func TestMergeHits(t *testing.T) {
 		t.Fatalf("unexpected merge: %v", merged)
 	}
 }
+
+func TestValueDoesNotMutateCallerSlices(t *testing.T) {
+	r := plain()
+	secret := "API_TOKEN=verysecretvalue99"
+	nested := []any{secret, "plain"}
+	top := []any{secret, nested, map[string]any{"items": []any{secret}}}
+	origNestedItems := top[2].(map[string]any)["items"].([]any)
+
+	out, hits, err := r.Value(top)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Rule != "env-secret-assignment" || hits[0].Count != 3 {
+		t.Fatalf("unexpected hits: %v", hits)
+	}
+	if top[0] != any(secret) {
+		t.Fatalf("top slice mutated in place: %v", top[0])
+	}
+	if nested[0] != any(secret) {
+		t.Fatalf("nested slice mutated in place: %v", nested[0])
+	}
+	if origNestedItems[0] != any(secret) {
+		t.Fatalf("map-nested slice mutated in place: %v", origNestedItems[0])
+	}
+	outSlice := out.([]any)
+	if strings.Contains(outSlice[0].(string), "verysecretvalue99") {
+		t.Fatalf("top output not redacted: %v", outSlice[0])
+	}
+	if strings.Contains(outSlice[1].([]any)[0].(string), "verysecretvalue99") {
+		t.Fatalf("nested output not redacted: %v", outSlice[1])
+	}
+	if strings.Contains(outSlice[2].(map[string]any)["items"].([]any)[0].(string), "verysecretvalue99") {
+		t.Fatalf("map-nested output not redacted: %v", outSlice[2])
+	}
+	// A nil []any stays nil rather than turning into an empty non-nil slice.
+	var nilSlice []any
+	gotNil, nilHits, err := r.Value(nilSlice)
+	if err != nil || len(nilHits) != 0 {
+		t.Fatalf("nil slice: %v %v", nilHits, err)
+	}
+	if s, ok := gotNil.([]any); !ok || s != nil {
+		t.Fatalf("expected nil []any, got %#v", gotNil)
+	}
+}

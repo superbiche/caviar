@@ -42,9 +42,9 @@ import (
 )
 
 // corpusSHA256 pins the decoded corpus of docs/UPSTREAM.json.
-const corpusSHA256 = "fb8c856a4f643a6238f55762d82ed3ebe4e0cdf55b8755b8561b5e4891f381e0"
+const corpusSHA256 = "03ead00a5973daa3ffcf74080a34f60be9968b2e5ebb0b7af490ca3542c6b6ea"
 
-const corpusPath = "../tmp/fixtures/redact-v10-corpus.jsonl"
+const corpusPath = "../tmp/fixtures/redact-v13-corpus.jsonl"
 
 type seed struct {
 	ID         string          `json:"id"`
@@ -127,15 +127,15 @@ func loadCorpus(t *testing.T) []seed {
 	if err := sc.Err(); err != nil {
 		t.Fatalf("scan corpus: %v", err)
 	}
-	// 1,730 seeds, including 201 perf seeds; the first 675 are those of redact-v8.
+	// 2,002 seeds from both candidates, including 219 perf seeds.
 	perf := 0
 	for i := range seeds {
 		if seeds[i].Tier == "perf" {
 			perf++
 		}
 	}
-	if len(seeds) != 1730 || perf != 201 {
-		t.Fatalf("corpus has %d seeds (%d perf), want 1730 (201 perf)", len(seeds), perf)
+	if len(seeds) != 2002 || perf != 219 {
+		t.Fatalf("corpus has %d seeds (%d perf), want 2002 (219 perf)", len(seeds), perf)
 	}
 	return seeds
 }
@@ -414,8 +414,7 @@ func TestCorpusPerfTier(t *testing.T) {
 			if s.Structured {
 				doc := parseJSON(t, in)
 				meds := medianMs(func() {
-					// the walk mutates slices in place; a kept seed carries no
-					// change, a redacted one is re-parsed per call
+					// Keep the cost of parsing redacted inputs in the historical benchmark.
 					d := doc
 					if s.Expected == "redacted" {
 						d = parseJSON(t, in)

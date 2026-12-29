@@ -8,6 +8,7 @@ import (
 	"math/rand"
 	"regexp"
 	"regexp/syntax"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -99,8 +100,9 @@ var shapePrefix = map[string]string{
 func TestEveryShapeCatchesItsOwnTexts(t *testing.T) {
 	r, first := keyed(), withoutLateRules(keyed())
 	rng := rand.New(rand.NewSource(7))
-	for i := range shapeRows {
-		row := &shapeRows[i]
+	rows := slices.Concat(shapeRows, lastShapeRows)
+	for i := range rows {
+		row := &rows[i]
 		if row.group < 0 {
 			continue // the secret is before the body: TestNamedPlaces
 		}
@@ -431,5 +433,23 @@ func TestLongNames(t *testing.T) {
 	name := strings.Repeat("aA", 30) + " " + strings.Repeat("bB", 40) + "password"
 	if out := v8String(t, r, `{"`+name+`":"`+secret+`"}`); strings.Contains(out, secret) {
 		t.Errorf("readable: %q", out)
+	}
+}
+
+// A final pw component is a password name before and after case normalization.
+// The locator must admit all of these names without making pw a substring rule.
+func TestPasswordComponentParity(t *testing.T) {
+	r := keyed()
+	value := "k7" + synth(12, 12, cAlnum) + "Q2"
+	for _, key := range []string{"pw", "userPw", "dbPw", "admin-pw", "db_pw", "bindPw", "rootpw", "upward", "shopwindow"} {
+		want := key != "upward" && key != "shopwindow"
+		text, _, err := r.String(key + "=" + value)
+		if err != nil || (!strings.Contains(text, value)) != want {
+			t.Errorf("text %q: mask wanted %v, error %v", key, want, err)
+		}
+		obj, _, err := r.Value(map[string]any{key: value})
+		if err != nil || (obj.(map[string]any)[key] != value) != want {
+			t.Errorf("structured %q: mask wanted %v, error %v", key, want, err)
+		}
 	}
 }

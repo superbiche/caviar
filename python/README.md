@@ -2,7 +2,7 @@
 
 Caviar provides a deterministic Go redaction core, a supervised native worker,
 an in-process library, and Python and Node clients. The rules of this release,
-0.6.0, are redact-v10. They replace redact-v8: a consumer pins the new identity
+0.7.0, are redact-v13. They replace redact-v10: a consumer pins the new identity
 and runs its own tests again before it upgrades. The [changelog](../CHANGELOG.md)
 says what the new rules mask and what they leave readable.
 
@@ -89,7 +89,7 @@ clean, hits = client.string(text)
 | Deadline | `timeout=`, 5 s by default | None: a call cannot be interrupted. The input is at most 2 MiB, which takes milliseconds, and tens to hundreds of milliseconds for a hostile text |
 | Key | In your process and in the worker | In your process |
 | After a `fork` | A new `Client` works in the child | The child fails with `forked_client`, unless the parent never loaded the library |
-| System | Any Linux x86-64 | glibc 2.34 or later (Debian 12, Ubuntu 22.04, RHEL 9), else `unsupported_target` |
+| System | Any Linux x86-64 | glibc 2.28 or later (Debian 10, Ubuntu 20.04, RHEL 8), else `unsupported_target` |
 
 Create one client per key and keep it: the first one takes about 15 ms, to check
 the SHA-256 of the library and to load it.
@@ -102,7 +102,7 @@ Its error codes are those of `Client`, with these differences:
 | The result passes 8 MiB | `worker_failure` | `response_too_large` |
 | A value with 500 levels, the most that `value()` takes | `protocol` | A result |
 | A `rule_profile` that does not exist | No such argument | `rules_mismatch` |
-| No library for this system | `unsupported_target`: not Linux x86-64 | The same, and a glibc older than 2.34 |
+| No library for this system | `unsupported_target`: not Linux x86-64 | The same, and a glibc older than 2.28 |
 
 The library holds the Go runtime, which has effects on its host:
 

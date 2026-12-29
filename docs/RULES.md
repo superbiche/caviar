@@ -1,20 +1,21 @@
-# Rules: redact-v10
+# Rules: redact-v13
 
 This document says what the engine redacts, and what it leaves readable. The
-engine reports `redact-v10` as its rules identity. A change to anything here is
+engine reports `redact-v13` as its rules identity. A change to anything here is
 a new rules identity.
 
 Three things state the rules, and the release gate checks that they agree:
 
 - this document;
-- the reference, a Python module written from it without reading the engine
-  (`fixtures/redact-v10.reference.b85`);
-- the corpus, 1,730 cases with their expected result
-  (`fixtures/redact-v10.corpus.b85`). It holds every case of `redact-v8`. Two of
-  them have a new result: signed links of 15 minutes and one hour, now left
-  readable as [short-lived links](#short-lived-links).
+- the reference, a Python implementation of these rules
+  (`fixtures/redact-v13.reference.b85`);
+- the corpus, 2,002 cases with their expected result
+  (`fixtures/redact-v13.corpus.b85`). It retains every case of `redact-v8`.
+  The two short links with abbreviated signatures are masked because they
+  do not meet the [short-lived link](#short-lived-links) requirements.
 
 `redact-v9` was never a rules identity: that name belongs to the consumer API.
+The two unreleased candidates `redact-v11` and `redact-v12` were combined here.
 
 ## What a redaction is
 
@@ -38,14 +39,28 @@ mutated texts, and in none of 900,000 tool outputs.
 A value is *eligible* when it has eight characters or more, holds no marker and
 is not exempt. A text of fewer than seven characters is left alone. Exempt
 values are a complete reference (`$NAME`, `${NAME}`, `$(…)`, `{{ … }}`, `<…>`,
-`%NAME%`, `op://…`), a placeholder word (`required`, `redacted`, three stars or
-more) and a placeholder prefix (`changeme`, `example`, `your-`).
+`%NAME%`, `op://…`), a placeholder word (`required`, `redacted`), a placeholder
+prefix (`changeme`, `example`, `your-`) and a *mask*.
+
+A *mask* is a value that something masked before, whole: three stars or more, a
+word in brackets such as `[REDACTED]`, or a mark that Hermes Agent writes, as it
+is or in a JSON string (`\u00ab`). The signs that end a sentence or a list can
+follow it. Only these exact marks count, and nothing in one is free text: a tool
+can print `«redacted:…»` around a credential, so a mark with anything else in it
+is read as any other value. So is a value that only starts or ends with a mask.
+
+<!-- rules:masks -->
+```text
+mask                ^(?:\*{3,}|\[(?i:redacted(?: private key)?|filtered|masked|hidden)|(?:«|\\+u00[aA][bB])redacted(?:-secret|-vault-secret|:secret-source|:(?:1//0|AIza|AKIA|AQ|GOCSPX-|GR1348941|SG|am_|bb_live_|brv_|ctx7sk-|doo_v1_|dop_v1_|exa_|fal_|fc-|fpk_|fw-|fw_|gAAAA|gho_|ghp_|ghr_|ghs_|ghu_|github_pat_|glagent-|glc_eyJ|glcbt-|gldt-|glffct-|glft-|glimt-|gloas-|glpat-|glptt-|glrt-|glrtr-|glsa_|glsoat-|glwt-|gsk_|hf_|hsk-|mem0_|npm_|ntn_|pk-lf-|pplx-|pypi-|r8_|retaindb_|rk_live_|sk-|sk_|sk_live_|sk_test_|syt_|tvly-|xai-|xapp-|xox|ya29)(?:…|\\+u2026))(?:»|\\+u00[bB][bB]))[.,;)\]}]*$
+```
+<!-- /rules -->
 
 ## The first rows
 
 These rows and their procedures are the ones of `redact-v8`, whose public
-reference is their exact statement. `redact-v10` changes them in two places
-only: the [guards](#guards), and the end of a header value in inline code.
+reference is their exact statement. Exempt values include every *mask*,
+the [guards](#guards) apply, and inline code ends a value of
+`header-credential` and `signed-url-param`.
 
 | Rows | What they redact |
 | --- | --- |
@@ -64,12 +79,13 @@ only: the [guards](#guards), and the end of a header value in inline code.
 **Inline code.** When a backtick stands right before the header name of
 `header-credential`, and the value does not start with one, a value without
 quotes ends at the next backtick of the line: in ``Send `X-Api-Key: …` with
-every call``, the text after the code stays readable.
+every call``, the text after the code stays readable. A value of
+`signed-url-param` always ends at a backtick, as a *link* does.
 
 ## The late rows
 
 They run after the first rows, in this order: the key blocks, the shapes in the
-order of their table, the command flags, the names.
+order of their table, the command flags, the names, the last shapes.
 
 Distances and lengths here count bytes of UTF-8, except the floor of eight
 characters. Letters and digits are ASCII unless a rule says otherwise. In the
@@ -78,9 +94,9 @@ the rest, and `(?i)` also takes `ſ` for `s` and the Kelvin sign for `k`. *White
 space*, in the sentences, is wider: it is what Python takes for `\s` in a text,
 the no-break spaces included (the set that *link* leaves out, below). A *line
 end* is `\n`, and a line stands between two of them. A *blank* is a space or a
-tab. A *sign* is one character that is not a letter or a digit, `é` included. A
-*name byte* is a letter, a digit, `_`, `-` or `.`; a *glue byte* is the same
-without the dot.
+tab, and in [the place](#names) of a named value also a no-break space. A *sign*
+is one character that is not a letter or a digit, `é` included. A *name byte* is
+a letter, a digit, `_`, `-` or `.`; a *glue byte* is the same without the dot.
 
 ### Key blocks
 
@@ -346,7 +362,8 @@ ssh-keygen      NP
   word is the whole run of name bytes: `---` is not `--`.
 - A command marked `glued` takes only a value glued to its flag. After a blank or
   `=`, `-p` asks for the password and the next word is something else, such as
-  the name of a database. The search goes on at that word.
+  the name of a database. The search goes on at that word, which can be a flag
+  itself: `mysql -p -p'…'` gives a password.
 - Its flags are looked for in the 1024 bytes from its first letter, and before
   the next command of the table; a command inside the value of a flag does not
   count, and a value does not start at one. They stop earlier at `;`, `|`, a
@@ -418,7 +435,7 @@ then starts at `mot` or at the label. Both hold in any case, and at the end of a
 of a structured value too.
 
 <!-- rules:names -->
-- *anchors*: `pass`, `pwd`, `secret`, `token`, `key`, `credential`, `mdp`, `salt`, `pepper`, `psk`, `_dsn`, `_auth`, `jwt`, `bearer`, `mnemonic`, `seed_phrase`, `seedphrase`, `rootpw`, `bindpw`, `_pw`, `_pat`, `contrasena`, `passwort`, `kennwort`, `masterauth`.
+- *anchors*: `pass`, `pwd`, `secret`, `token`, `key`, `credential`, `mdp`, `salt`, `pepper`, `psk`, `_dsn`, `_auth`, `jwt`, `bearer`, `mnemonic`, `seed_phrase`, `seedphrase`, `pw`, `_pat`, `contrasena`, `passwort`, `kennwort`, `masterauth`.
 - *qualifiers*: `value`, `val`, `string`, `str`, `b64`, `base64`, `hex`, `raw`, `plain`, `plaintext`, `prod`, `production`, `dev`, `staging`, `stage`, `test`, `live`, `old`, `new`, `prev`, `previous`, `next`, `current`, `confirm`, `confirmation`, `default`, `enc`, `encrypted`, `main`, `backup`, `v1`, `v2`, `v3`.
 - *not a token*: `pad`, `eos`, `bos`, `unk`, `sep`, `mask`, `cls`, `stop`, `start`, `end`, `special`, `max`, `min`, `num`, `total`, `per`, `last`, `first`, `cancel`, `cancellation`, `first_token`, `current`, `image`, `audio`, `text`, `prompt`, `completion`, `input`, `output`.
 - *not a password*: `render`, `shader`, `shadow`, `geometry`, `lighting`, `light`, `compute`, `depth`, `color`, `blur`, `bloom`, `post`, `forward`, `deferred`, `compiler`, `optimization`, `opt`, `first`, `second`, `third`, `final`, `multi`, `single`, `two`, `one`, `boarding`, `bus`, `ski`, `season`.
@@ -430,13 +447,15 @@ of a structured value too.
 - *reader*: `get`, `find`, `fetch`, `read`, `load`, `lookup`, `resolve`, `validate`, `check`, `verify`, `compare`, `generate`, `create`, `make`, `new`, `test`, `is`, `has`, `need`, `require`, `parse`, `decode`, `delete`, `remove`, `revoke`, `list`, `show`, `print`, `log`, `describe`, `it`, `on`, `handle`, `use`, `refresh`, `rotate`.
 <!-- /rules -->
 
-**The place.** A name in quotes (`"`, `'` or a backtick, with the same number of
-`\` before both, at most 63) ends after its closing quote. Other words can stand
-before the name in the quotes, as in `"AWS secret access key"`: at most 64 bytes of
-name bytes, spaces and characters beyond ASCII, the last one a space. The name is
-then all the text in the quotes, read as the key of a structured value is: for its
-kind, for the guards, and for what stands before it. The 128 bytes after the name
-say where the value starts. The first case that applies decides:
+**The place.** Here, and in the patterns that name a place, a *blank* is a space, a
+tab, U+00A0 or U+202F: French puts a no-break space before a colon, as in `Mot de
+passe : …`. A name in quotes (`"`, `'` or a backtick, with the same number of `\`
+before both, at most 63) ends after its closing quote. Other words can stand before
+the name in the quotes, as in `"AWS secret access key"`: at most 64 bytes of name
+bytes, spaces and characters beyond ASCII, the last one a space. The name is then
+all the text in the quotes, read as the key of a structured value is: for its kind,
+for the guards, and for what stands before it. The 128 bytes after the name say
+where the value starts. The first case that applies decides:
 
 1. `>`: the value is the text of the element, if `<` stands right before the
    name, or `=` right before a name in quotes. Otherwise there is no value.
@@ -486,6 +505,20 @@ the *opaque* test. After a *words* name it is a list of 12 to 24 words of 3 to 8
 lowercase letters. In a sentence the value is also *mixed*, except after a
 *words* name.
 
+### Last shapes
+
+Same table, same conditions as the [shapes](#shapes), for what every other row left.
+A row that masks a value whole leaves alone a value that holds a marker. A shape that
+ran before it would leave readable the rest of a value such as
+`API_TOKEN=<token>:<more>`.
+
+<!-- rules:last-shapes -->
+```text
+warden-token         -                (?:wds|wdt|cws)\.[A-Za-z0-9_-]{40,}
+memoire-token        -                mem_[a-f0-9]{40,}
+```
+<!-- /rules -->
+
 ### Values
 
 - *mixed case*: more than three times, a lowercase letter then an uppercase one.
@@ -519,11 +552,11 @@ lowercase letters. In a sentence the value is also *mixed*, except after a
 ```text
 tag pair            ^</(?:name|key)>\s*<(?:value|string)>
 pair value          (?i)^(?:,\s*\\*"[a-z_]+\\*"\s*:\s*(?:true|false|null|\\*"[a-z_]{0,16}\\*")){0,2}\s*,?\s*(?:-\s*)?(?:\\*["'])?(?:value|defaultvalue|default_value|content|val)(?:\\*["'])?\s*[:=]\s*
-typed value         ^(?:[ \t]*[?!]?:[ \t]*|[ \t]+)[A-Za-z_][A-Za-z0-9_.<>\[\]| ]{0,40}[ \t]=[ \t]*
-fallback            ^[ \t]*\]?\)?[ \t]*(?:\|\||\?\?|\?:|or)[ \t]*
-assignment          ^[ \t]*\]?[ \t]*(?:=>|:=|=|:)[ \t]*
-table               ^[ \t]*(?:\||│|┃|\t)[ \t]*
-prose               ^["'`*]{0,3}[ \t]+(?:is|est|was|are)[ \t]*:?[ \t]*
+typed value         ^(?:[ \t\x{a0}\x{202f}]*[?!]?:[ \t\x{a0}\x{202f}]*|[ \t\x{a0}\x{202f}]+)[A-Za-z_][A-Za-z0-9_.<>\[\]| ]{0,40}[ \t\x{a0}\x{202f}]=[ \t\x{a0}\x{202f}]*
+fallback            ^[ \t\x{a0}\x{202f}]*\]?\)?[ \t\x{a0}\x{202f}]*(?:\|\||\?\?|\?:|or)[ \t\x{a0}\x{202f}]*
+assignment          ^[ \t\x{a0}\x{202f}]*\]?[ \t\x{a0}\x{202f}]*(?:=>|:=|=|:)[ \t\x{a0}\x{202f}]*
+table               ^[ \t\x{a0}\x{202f}]*(?:\||│|┃|\t)[ \t\x{a0}\x{202f}]*
+prose               ^["'`*]{0,3}[ \t\x{a0}\x{202f}]+(?:is|est|was|are)[ \t\x{a0}\x{202f}]*:?[ \t\x{a0}\x{202f}]*
 caller              (?:^|[\s;])(?:ENV|SetEnv|config|fastcgi_param|uwsgi_param|set|SET|\\set|config set|CONFIG SET|requirepass|masterauth)[ \t]+$
 block scalar        ^[|>][-+]?[ \t]*\r?\n[ \t]+
 templated           \$\{|\$\(|\{\{|<%|%\(|#\{|^\$[A-Za-z_]|\$[A-Z_]{3,}|^[%@&][A-Za-z_.-]+%?$|^\*[A-Za-z0-9_.-]+\*?$|\*\*|^%[-0-9.]*[a-z]$
@@ -556,11 +589,19 @@ A JSON value is walked: every key and every string goes through the text rows. I
 2. Under such a key, the strings of an object are redacted whole
    (`json-schema-default`, `json-secret-object`), as in `redact-v8`. A guard can
    apply to `json-secret-object`; `json-schema-default` has none.
-3. A string of an object that the rows above and the text rows left as it was is
-   tested as a quoted value after the name of its key (`named-secret`). Under
+3. A string of an object in which the rows above and the text rows found nothing,
+   the [last shapes](#last-shapes) aside, is tested as a quoted value after the name
+   of its key (`named-secret`). When it passes, it is redacted whole. Under
    `value`, `Value`, `defaultValue`, `default_value` or `content`, it is also
    tested after the string under `name`, `key`, `Name` and `Key` of the same
    object. A value over 1024 bytes and a name over 96 are not tested.
+
+**Keys that become the same.** An object keeps all its entries. Two of its keys can
+redact to one text: a raw token beside the marker that an earlier run left for it. A
+key that the text rows leave as it was keeps its name. The others are named after
+that, in the order of the code points of their original text: each gets its redacted
+text or, when another entry has that name, the text followed by the first free `#2`,
+`#3`, and so on. The key as it was decides how its value is read, not its new name.
 
 ## Guards
 
@@ -641,13 +682,20 @@ signature for this link only.
 - The values that sign the link are those of `X-Amz-Credential`,
   `X-Amz-Signature` and `X-Amz-Security-Token` with `X-Amz-Expires`, and those of
   `X-Goog-Credential` and `X-Goog-Signature` with `X-Goog-Expires`, written
-  exactly so. Such a value matches *link value*.
+  exactly so. The value of `X-Amz-Signature` or `X-Goog-Signature` matches
+  *signature*: 64 hexadecimal digits or more. The others match *link value*.
+- The link has such a signature. Without one it opens nothing, and what stands
+  under these names can be any credential: the link is masked as any other.
 - What a row would replace stays readable when it lies inside one such value and
   the separator after it. A wider one is masked: the whole link as the value of
   `DOWNLOAD_TOKEN`, for one.
 
 A link without a duration, with a longer one, with two, or with a date (`se=`,
 `Expires=`) is masked as any other: the rules do not know the time.
+
+The form of `X-Amz-Security-Token` is not checked. The services that speak the S3
+protocol do not write it in the same way, and a rule on its form would cut the
+links of some of them.
 
 <!-- rules:guards -->
 ```text
@@ -678,6 +726,7 @@ link separator      &(?:amp;|#0*38;|#x0*26;)?|\\u0026
 lifetime name       (?i)x-(?:amz|goog)-expires
 lifetime            ^(?:[1-9][0-9]{0,2}|[12][0-9]{3}|3[0-5][0-9]{2}|3600)[).,;\]}*|]*$
 link value          ^(?:[A-Za-z0-9%+=_.~:@/-]|\\/)+[).,;\]}*|]*$
+signature           ^[0-9A-Fa-f]{64,}[).,;\]}*|]*$
 ```
 
 - *verdict*: `can't`, `cannot`, `does`, `expired`, `incorrect`, `invalid`, `missing`, `must`, `not`, `required`, `should`, `too`.
@@ -689,8 +738,9 @@ link value          ^(?:[A-Za-z0-9%+=_.~:@/-]|\\/)+[).,;\]}*|]*$
 - `full-1` is the whole table.
 - `fast-1` keeps the rows that know a credential by its own format, plus
   `env-secret-assignment`, with its guards. It leaves out every row that finds a
-  credential by the text around it: <!-- rules:structural -->`bare-bearer-token`, `basic-auth`, `bearer-header`, `cli-flag-secret`, `cookie-flag`, `header-credential`, `json-schema-default`, `json-secret-field`, `jwk-private`, `jwt`, `login-call`, `mysql-p-flag`, `named-secret`, `netrc-password`, `openssl-pass`, `pem-base64`, `pem-block`, `pgpass-password`, `piped-password`, `signed-url-param`, `sql-password`, `url-credentials`<!-- /rules -->.
-  A structured value has no rule on its keys there.
+  credential by the text around it: <!-- rules:structural -->`bare-bearer-token`, `basic-auth`, `bearer-header`, `cli-flag-secret`, `cookie-flag`, `header-credential`, `json-schema-default`, `json-secret-field`, `jwk-private`, `login-call`, `mysql-p-flag`, `named-secret`, `netrc-password`, `openssl-pass`, `pem-base64`, `pem-block`, `pgpass-password`, `piped-password`, `signed-url-param`, `sql-password`, `url-credentials`<!-- /rules -->.
+  A structured value has no rule on its keys there. `jwt` runs last, for the reason
+  that the [last shapes](#last-shapes) give.
 
 `docs/RULE-PROFILES.json` lists the rows of each profile in order. A rule can
 appear twice: a late row can redact under the name of a first one.
@@ -707,4 +757,6 @@ goes on from where it stopped. `redact/linear_test.go` and
 - A password in a sentence that looks like a word.
 - A UUID used as a client secret under the bare key `secret`, in an object that
   does not name a client.
+- Another credential written as the `X-Amz-Security-Token` of a signed link of one
+  hour or less, or 64 hexadecimal digits written as its signature.
 - In `fast-1`, everything that only the text around it gives away.

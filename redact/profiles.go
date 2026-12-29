@@ -18,7 +18,7 @@ var ErrProfile = errors.New("redact: unknown rule profile")
 // and keeps every row that knows a credential by its own format, plus the
 // assignments (`API_TOKEN=…`).
 var structuralRules = map[string]bool{
-	"pem-block": true, "pem-base64": true, "jwt": true, "jwk-private": true,
+	"pem-block": true, "pem-base64": true, "jwk-private": true,
 	"signed-url-param": true, "bearer-header": true, "header-credential": true, "bare-bearer-token": true, "basic-auth": true,
 	"json-secret-field": true, "json-schema-default": true, "url-credentials": true,
 	"cli-flag-secret": true, "mysql-p-flag": true, "sql-password": true, "login-call": true, "piped-password": true,
@@ -38,8 +38,13 @@ func NewProfile(key []byte, name string) (*Redactor, error) {
 	return r, nil
 }
 
+// fastRules is the table of fast-1. It reads JWTs last, for the reason that
+// lastShapes gives: redact-v10 had no such row there.
 func (r *Redactor) fastRules() []rule {
-	return slices.DeleteFunc(r.rules(), func(ru rule) bool { return structuralRules[ru.id] })
+	rows := slices.DeleteFunc(r.rules(), func(ru rule) bool { return structuralRules[ru.id] })
+	at := slices.IndexFunc(rows, func(ru rule) bool { return ru.id == "jwt" })
+	jwt := rows[at]
+	return append(slices.Delete(rows, at, at+1), jwt)
 }
 
 // ProfileDescriptor returns a fresh descriptor bound to the entire core source.

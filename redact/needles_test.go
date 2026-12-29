@@ -266,3 +266,25 @@ func TestDocumentsAreNotShared(t *testing.T) {
 		t.Error(e)
 	}
 }
+
+func TestPairIndex(t *testing.T) {
+	table := newNeedleTable([]needleGroup{scanNames.group})
+	var index needleIndex
+	for next := -1; next < 256; next++ {
+		input := "Pw"
+		if next >= 0 {
+			input += string([]byte{byte(next)})
+		}
+		index.build(table, input)
+		// D and d also complete the longer "pwd" anchor.
+		pairs := 0
+		for _, occ := range index.occ {
+			if occ.start == 0 && occ.end == 2 {
+				pairs++
+			}
+		}
+		if pairs != 1 {
+			t.Fatalf("wrong pair span or multiplicity with following byte %d", next)
+		}
+	}
+}

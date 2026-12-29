@@ -29,7 +29,7 @@ func linkFor(link, value string) string {
 
 // linkPlaces are texts where a tool prints a link: @ is the link.
 var linkPlaces = []string{
-	"@", "download: @\n", `{"url":"@"}`, `curl -o a.zip '@'`, "[file](@)", "See @.", "| a | @ |", "<@>", "**@**", "Location: @\r\n", "a @ b @ c",
+	"@", "download: @\n", `{"url":"@"}`, `curl -o a.zip '@'`, "[file](@)", "See @.", "| a | @ |", "<@>", "**@**", "Location: @\r\n", "a @ b @ c", "`@`", "Open `@` now.",
 }
 
 func linkForms(link string) []string {
