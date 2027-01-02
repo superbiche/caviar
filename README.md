@@ -29,7 +29,7 @@ configuration files, diffs, JSON payloads, transcripts.
 ### Go
 
 ```sh
-go get github.com/superbiche/caviar@v0.7.0
+go get github.com/superbiche/caviar@v0.8.0
 ```
 
 ```go
@@ -70,12 +70,12 @@ value looks like.
 ### Python
 
 Download the wheel from the
-[GitHub release](https://github.com/superbiche/caviar/releases/tag/v0.7.0). It
+[GitHub release](https://github.com/superbiche/caviar/releases/tag/v0.8.0). It
 supports CPython 3.12 to 3.14 on Linux x86-64 and has no Python dependency. It
 bundles the Go engine twice: as a static worker process and as a shared library.
 
 ```sh
-pip install "https://github.com/superbiche/caviar/releases/download/v0.7.0/caviar_redact-0.7.0-py3-none-linux_x86_64.whl#sha256=c12982502413b5e8fd575d30371c638ba1b1247a6ee13fc76154afbc0332bd98"
+pip install "https://github.com/superbiche/caviar/releases/download/v0.8.0/caviar_redact-0.8.0-py3-none-linux_x86_64.whl#sha256=adce8893b9f0338181dd18ec6b0f2b6479188c4a0b0cc755209b97e204bf2ee5"
 ```
 
 ```python
@@ -140,7 +140,7 @@ systemd socket service that owns the key, so that the clients never hold it. See
 
 ## What it detects
 
-The current rule table is `redact-v13`. The default profile, `full-1`, applies
+The current rule table is `redact-v14`. The default profile, `full-1`, applies
 150 rules in a fixed order. [docs/RULES.md](docs/RULES.md) states every one of
 them.
 
@@ -163,6 +163,9 @@ Some values are left readable on purpose:
   placeholders such as `changeme`, and code such as `token = get_token(user)`;
 - values whose name says that they are no credential: the cursor of a list
   (`nextPageToken`), a CSRF token, the text of a validation error;
+- in an assignment, what says where a credential is, what kind it is, or that it is
+  none: a path, a place in a vault, the name of a variable, a value encrypted by
+  SOPS, `fake-token-1`;
 - a signed S3 or Google Cloud Storage link that says that it stops working within
   the hour and has a signature field of at least 64 hexadecimal digits.
   Caviar checks the format only. It does not verify the signature or the
@@ -207,26 +210,28 @@ in your own code.
 
 ## How it is tested
 
-The 0.7.0 corpus has 2,002 cases. On CPython 3.12, 3.13 and 3.14,
+The 0.8.0 corpus has 2,127 cases. On CPython 3.12, 3.13 and 3.14,
 the installed worker and in-process clients each matched the Python reference
-on all 4,462 corpus comparisons and 40,000 randomized comparisons. All 478
-timed measurements per client and runtime stayed within budget. The additions
-to the reference and the Go engine share authors, so agreement alone cannot
-show which secrets the rules miss.
+on all 4,712 corpus comparisons and 40,000 randomized comparisons. All 478
+timed measurements per client and runtime stayed within budget. For the rules of
+0.8.0, another model wrote the reference from the specification alone. Up to
+0.7.0, the additions to the reference and the Go engine share authors. Agreement
+alone cannot show which secrets the rules miss.
 
-The installed Node package passed the same 4,462 corpus comparisons, 40,000
+The installed Node package passed the same 4,712 corpus comparisons, 40,000
 randomized comparisons and 478 timing checks on Node 26.13.1. The
 [Python receipts](docs/compatibility-results.json) and
 [Node receipts](docs/node-results.json) identify the exact artifacts tested.
 
 For the 0.6.0 detection study, another model wrote 761 texts without seeing
-the repository. We ran both versions on those same texts using the in-process
-client. A text counts as protected only when all its labeled secrets disappear.
+the repository. We ran the last two versions on those same texts using the
+in-process client. A text counts as protected only when all its labeled secrets
+disappear.
 
-| Profile | Protected in 0.6.0 | Protected in 0.7.0 | Ordinary texts changed in either version |
+| Profile | Protected in 0.7.0 and in 0.8.0 | Ordinary texts changed in 0.7.0 | Ordinary texts changed in 0.8.0 |
 |---|---|---|---|
-| `full-1` | 477 of 521 | 477 of 521 | 18 of 240 |
-| `fast-1` | 315 of 521 | 323 of 521 | 14 of 240 |
+| `full-1` | 477 of 521 | 18 of 240 | 16 of 240 |
+| `fast-1` | 323 of 521 | 14 of 240 | 12 of 240 |
 
 The set is synthetic and includes many rare formats. It measures changes
 on a fixed sample. It cannot predict the miss rate on your logs.
@@ -244,7 +249,7 @@ print(expected_identity()["release"], expected_identity()["rules"])
 ```
 
 ```text
-0.7.0 redact-v13
+0.8.0 redact-v14
 ```
 
 If you pin this identity in your own configuration, pin it again at **every**

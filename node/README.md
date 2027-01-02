@@ -1,8 +1,8 @@
 # Caviar for Node and TypeScript
 
-The `@superbiche-private/caviar` 0.7.0 package supports Node >=24 on Linux/x64,
+The `@superbiche-private/caviar` 0.8.0 package supports Node >=24 on Linux/x64,
 with Node 26.13.1 as the qualification target. It embeds exactly the static worker and manifest
-from the Python 0.7.0 wheel, uses no runtime npm dependencies, and
+from the Python 0.8.0 wheel, uses no runtime npm dependencies, and
 implements the same [framed protocol](../docs/PROTOCOL.md). No rule port or
 fallback redactor is included. The package is not on the public npm registry.
 
@@ -69,7 +69,7 @@ runtime dependency. `decodeJson` is a declared @internal protocol tooling hook;
 consumer APIs are Client, Pool and CaviarError.
 
 `workerRelease` in the package metadata names the release of the bundled worker,
-0.7.0. The worker states the same identity when it starts, and the client refuses
+0.8.0. The worker states the same identity when it starts, and the client refuses
 another one.
 
 If you pin this identity, or the SHA-256 of the package or of its worker, in your

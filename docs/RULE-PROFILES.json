@@ -143,8 +143,8 @@
         "memoire-token",
         "jwt"
       ],
-      "rules": "redact-v13",
-      "source": "9b35329f294c662e73abb87678d6b4a929277e41"
+      "rules": "redact-v14",
+      "source": "1cb6ce58a44099e698997ace815f4baf3731159b"
     },
     "full-1": {
       "name": "full-1",
@@ -320,8 +320,8 @@
         "warden-token",
         "memoire-token"
       ],
-      "rules": "redact-v13",
-      "source": "9b35329f294c662e73abb87678d6b4a929277e41"
+      "rules": "redact-v14",
+      "source": "1cb6ce58a44099e698997ace815f4baf3731159b"
     }
   },
   "schema": "caviar-rule-profiles/1"

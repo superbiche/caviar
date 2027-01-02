@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Michel Tomas
 
-// Package redact implements the redact-v13 rules, stated in docs/RULES.md.
+// Package redact implements the redact-v14 rules, stated in docs/RULES.md.
 // Detection uses explicit patterns and bounded capture procedures, without
 // entropy guessing or language-model calls. The hash-pinned corpus and Python
 // reference are reproducible conformance inputs (see docs/DEVELOPMENT.md).
@@ -75,7 +75,7 @@ import (
 
 // RulesVersion identifies the rule set used for audit metadata.
 // Bump on any rule change so audit metadata identifies the applied rules.
-const RulesVersion = "redact-v13"
+const RulesVersion = "redact-v14"
 
 const (
 	// Floor is the minimum value length (code points) of the assignment,

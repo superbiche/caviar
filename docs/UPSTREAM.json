@@ -3,10 +3,10 @@
   "module": "github.com/superbiche/caviar",
   "source_kind": "git-tree",
   "source_path": "redact",
-  "source": "9b35329f294c662e73abb87678d6b4a929277e41",
+  "source": "1cb6ce58a44099e698997ace815f4baf3731159b",
   "runtime_files": {
     "findings.go": "122ac170f78e63cd8ca00cde209be547fd15322f276560504b045a488123bd75",
-    "guards.go": "22a0516874c74713986ada5685a3b995b8fb68c140e6d39d8c3d74d2e3a877a0",
+    "guards.go": "ae884f9e186ddc2715a2b7983c140117e29d33a2d3a222f4b91af9347d8f439c",
     "lex.go": "7cae1eb62ed8ae357ba22d0e8b02595e7b0c85826956a4ff08db4527a79a35d2",
     "links.go": "3d5a29a384de642c52a5cb7bfbd438e8b78cd712f8b4b1a093e9e86fd3849b36",
     "locate.go": "81b3d6c2d7ef3d1d24a292562ed1f6063a0bcea42588b9c78accda599eca27a7",
@@ -14,24 +14,24 @@
     "needles.go": "343153cc4132e3ab186f0acfb7faa22e0825b2a511ba5d4dcdcd984e8d0a236a",
     "profiles.go": "9585714ddaa9242c155e17355f0e9af0c19879d42e00d32d5352b8bcca01db7d",
     "pyword_table.go": "fd7753ca0d80a78007b07e09768ee4cbe2959276f88dd3a7364b63454f734348",
-    "redact.go": "93bb620e0c54f81fd45c8794ceed1b0e0ff9f5f04fbb44e75921d698d9482627",
+    "redact.go": "293c3a082e3ac3e50769061f847d5c88a44e453b9d5cabc9ed4d5a702bcb72ae",
     "shapes.go": "2adef3271d231d489a7f906c37626d34481a727d63ebafd7dd012b71fbbb4209"
   },
   "license_sha256": "2a547f806470e5a0918f41007f92448546e6bcde550d9fc2fd552cc7ef6203d6",
-  "rules": "redact-v13",
+  "rules": "redact-v14",
   "spec": "docs/RULES.md",
-  "spec_sha256": "6d6423d81c70bd954abec91184ae34536781ecf8eae27668d4bfb336a9fafb1c",
-  "reference_sha256": "6e70c628157d6874f52e3e9f35fd0bd222a252e0eafcf82a1d5f9bff9bb25aef",
-  "reference_fixture": "tmp/fixtures/redact-v13-reference.py",
-  "corpus_sha256": "03ead00a5973daa3ffcf74080a34f60be9968b2e5ebb0b7af490ca3542c6b6ea",
-  "corpus_fixture": "tmp/fixtures/redact-v13-corpus.jsonl",
+  "spec_sha256": "cbb0f36d824c1e66a9d916cffa2549cf16dc5194921211e78225b17b91364314",
+  "reference_sha256": "27905942359efc23ea5bda8d1a37edd33fd2e9824ab1deadb3c5eeaf3515cde5",
+  "reference_fixture": "tmp/fixtures/redact-v14-reference.py",
+  "corpus_sha256": "03763ed8166ea645d54382b94e93ef58c695102fe5a347c8601df02d81a665f8",
+  "corpus_fixture": "tmp/fixtures/redact-v14-corpus.jsonl",
   "corpus_counts": {
-    "seeds": 2002,
-    "parity_cases": 4462,
+    "seeds": 2127,
+    "parity_cases": 4712,
     "p4_rows": 478
   },
   "public_inputs": {
-    "corpus": "fixtures/redact-v13.corpus.b85",
-    "reference": "fixtures/redact-v13.reference.b85"
+    "corpus": "fixtures/redact-v14.corpus.b85",
+    "reference": "fixtures/redact-v14.reference.b85"
   }
 }

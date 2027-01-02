@@ -14,6 +14,9 @@ too have a private generator.
 redact-v13: one more case in twenty (V12_CASES) is a token of the fleet's own
 services at a boundary, or an object whose keys redact to one text. V12_LETTERS,
 which Unicode 15.1 and 16 added, are also in the alphabet of the random texts.
+
+redact-v14: two more cases in twenty (V14_CASES) are settings beside the name of a
+credential, whole, cut, or with a part that a credential could have.
 """
 import json
 import random
@@ -145,6 +148,29 @@ def v12_text(i):
     return wrapper.replace("{}", token()).replace("@", letter)
 
 
+V14_CASES = (13, 16)
+V14_NAMES = ("API_TOKEN", "DB_PASSWORD", "api_key", "secret_key", "TOKEN_KIND", "PASSWORD_FIELD", "CREDENTIALS_DIRECTORY", "SECRET_FILE", "apiKey", "MY_TOKEN_PATH", "SECRET_NAMESPACE", "secret_name", "LoadCredential", "LoadCredentialEncrypted", "ImportCredential", "SetCredential", "--api-token", "password", "_token", "-_token", "--clientToken", "lockToken")
+V14_WORDS = ("access", "api", "client", "refresh", "secret", "session", "signing", "my", "staging", "horse", "key", "token", "password", "id", "fake", "mock", "stub", "test", "synthetic", "configured", "valid", "required", "refreshed", "a1", "x9k", "k7q2m9x4", "2027", "12345678901")
+V14_SETTINGS = ("{w}_{w}", "{w}-{w}-{w}", "{w} {w} {w}", "{W}_{W}", "{W}_{W}_{W}", "{w}", "{w}:{w}", "{w}_{w}:{w}", "{w}.{w}:{w}:{w}", "{w} {w}:{w}", "<{w} {w}>:{w}", "0b7c1f7e-9f0d-4a55-9d43-0a1b2c3d4e5f:{w}", "/etc/{w}/{w}", "/{w}/{w}", "~/.{w}/{w}-{w}", "%h/{w}/{w}", "$HOME/{w}/{w}.age", "./{w}/{w}.json", "{w}/{w}.{w}", "file:///run/{w}/{w}", "/run/<{w}>/${W}/{w}", "ENC[AES256_GCM,data:{w}", "$({w} {w}/{w} ", "$({w} --{w} {w} ", "$({w} -p {w} ", "$(echo {w} ", " + {w}.{w}, ", "+{w}+", "+{w}", " , {w}() ", "!env_var", "!reference", "!{w}", "{w}={w}", "{w}=true", "{w}=2027-01-02", "would-{w}", "{w}: {w}", "&{w}.{w}{{", "{w}.{w}{{{w}:", "{w}:%h/{w}", "{w}:", "{w}-*", "{w}.*:{w}")
+
+
+def v14_text(i):
+    rng = random.Random(0xCA14 * 100003 + i)
+    value = rng.choice(V14_SETTINGS).replace("{{", "\0")
+    while "{w}" in value or "{W}" in value:
+        value = value.replace("{w}", rng.choice(V14_WORDS), 1).replace("{W}", rng.choice(V14_WORDS).upper(), 1)
+    value = value.replace("\0", "{") + rng.choice(("", "", "", "", ",", ";", "`.", ")", "!", "/", "9", "\n", " x"))
+    kind = rng.randrange(8)
+    if kind == 0:  # around the longest setting
+        value = (value + rng.choice(("/", "-", "_", " "))) * 200
+        value = value[:rng.choice((199, 200, 201, 400))]
+    elif kind == 1:
+        position = rng.randrange(len(value) + 1)
+        value = value[:position] + rng.choice(("é", "ſ", "K", "#", "@", "7", "Q", "\\", "\"", *V12_LETTERS)) + value[position:]
+    quote = rng.choice(("", "", '"', "'", "`", '\\"'))
+    return rng.choice(("", "", "export ", "  ", '"x?', "- ")) + rng.choice(V14_NAMES) + rng.choice(("=", "=", ": ", " = ", ":", '": ')) + quote + value + quote + rng.choice(("", "", "\n", " y", ", z"))
+
+
 def materialize(seed):
     if "input" in seed:
         return seed["input"]
@@ -196,6 +222,8 @@ def generate(rng, i, corpus_inputs):
         text = v10_text(i, corpus_inputs)
     if i % 20 in V12_CASES:
         text = v12_text(i)
+    if i % 20 in V14_CASES:
+        text = v14_text(i)
     if i % 137 == 0:
         text += "\n" + "token_ids " * 256
     assert len(text.encode()) <= TEXT_CAP

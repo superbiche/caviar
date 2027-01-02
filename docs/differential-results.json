@@ -7,16 +7,16 @@
     "inprocess"
   ],
   "differences": [],
-  "input_sha256": "c1ae33951f822c5c57953346d251db113ae9bd50b9de20ba964314409dab5549",
+  "input_sha256": "fd055936089dfaf981222ccfa12e48640a3260dc97bc7e845e0b6bba6c356297",
   "identity": {
     "protocol": 1,
-    "release": "0.7.0",
-    "rules": "redact-v13",
-    "source": "9b35329f294c662e73abb87678d6b4a929277e41",
-    "corpus": "03ead00a5973daa3ffcf74080a34f60be9968b2e5ebb0b7af490ca3542c6b6ea"
+    "release": "0.8.0",
+    "rules": "redact-v14",
+    "source": "1cb6ce58a44099e698997ace815f4baf3731159b",
+    "corpus": "03763ed8166ea645d54382b94e93ef58c695102fe5a347c8601df02d81a665f8"
   },
-  "reference_sha256": "6e70c628157d6874f52e3e9f35fd0bd222a252e0eafcf82a1d5f9bff9bb25aef",
-  "binding_path": "tmp/delivery-work/installed/local-070-26ae/caviar_redact",
+  "reference_sha256": "27905942359efc23ea5bda8d1a37edd33fd2e9824ab1deadb3c5eeaf3515cde5",
+  "binding_path": "tmp/delivery-work/installed/v10-080-r3/caviar_redact",
   "text_cap": 65536,
   "tree_depth_cap": 32,
   "artifact_hashes": {
@@ -30,8 +30,8 @@
     "spool.py": "46b35372217277fab59fd7c99b865bc04701b5c0cb67280874093d3278593754",
     "policy.py": "e6aa6c942bcf657d6f59f35635dace5b28a7cd061acc0e0a418b14483dbaba55",
     "testing.py": "d9739be132c34a6519783e8d09aa268130dd0941d1ebcc524740aa9cee6dceb3",
-    "_bin/caviar-redact-worker": "b7f10af26311f7aaa75cf5bd0ba39e20916dfdb982ff959d52f9c9381f6bac0c",
-    "_bin/libcaviar-redact.so": "fa681ddf678ff7877e96d929b6f4ba1dc43e5752c71dede467d8cbf503ffa5b8",
-    "_bin/manifest.json": "296a71daf53bc56b2958b43a4d69f8a4046dd517f33242977351263e8da0ec54"
+    "_bin/caviar-redact-worker": "b67096a333b1dea92e7a18b51f979d243d61460b7b4aa3d6cdc6f3752e87348f",
+    "_bin/libcaviar-redact.so": "de6588c0efb248251d9db86da71a4c920fcc79adfa87c6d174de9075c29d85cd",
+    "_bin/manifest.json": "08f5f83e1c1ef6658c9264fd1939a7c9fe3b98ada282035e323d576e425653b3"
   }
 }

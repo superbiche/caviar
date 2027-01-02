@@ -72,7 +72,9 @@ func rulesBlocks() map[string]string {
 			{"date", dateValue}, {"token", tokenValue}, {"validator", validatorValue}, {"numeric", assignNumeric}, {"dotted", assignDotted}, {"port mapping", portMapping}}),
 		"guards": patterns([][2]any{{"template", references}, {"shell expansion", expansions}, {"elsewhere", elsewhere}, {"placeholder", placeholders}, {"regular expression", patternsValue}, {"opened", opened}, {"call", calls},
 			{"cursor", cursorName}, {"csrf", csrfName}, {"request", requestName}, {"describing", describingName}, {"variable", variableName}, {"address", addressName}, {"kubernetes object", objectName}, {"systemd load", loadName},
-			{"owner", ownerName}, {"plain word", plainWord}, {"plain setting", plainSetting}, {"plain label", plainLabel}, {"plain address", plainAddress}, {"loaded path", loadedPath},
+			{"owner", ownerName}, {"plain word", plainWord}, {"plain setting", plainSetting}, {"plain label", plainLabel}, {"plain address", plainAddress}, {"loaded path", loadedPath}, {"imported name", importedName},
+			{"sealed", sealedValue}, {"credential kind", credentialKinds}, {"credential variable", credentialVariable}, {"credential word", credentialWord}, {"vault field", vaultField}, {"plain names", plainNames},
+			{"absolute path", absolutePath}, {"relative path", relativePath}, {"printing command", commandValue}, {"typed argument", typedValueIn}, {"joined code", joinedValue}, {"yaml tag", tagValue}, {"state", stateValue}, {"test value", testValue},
 			{"link start", linkStart}, {"link", linkText}, {"link separator", linkSep}, {"lifetime name", lifetimes}, {"lifetime", hourValue}, {"link value", linkValue}, {"signature", signature}}) +
 			"\n" + list("verdict", keys(verdictWord)) + list("subject", keys(subjectWord)),
 		"structural": "`" + strings.Join(keys(structuralRules), "`, `") + "`",

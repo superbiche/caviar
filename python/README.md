@@ -2,7 +2,7 @@
 
 Caviar provides a deterministic Go redaction core, a supervised native worker,
 an in-process library, and Python and Node clients. The rules of this release,
-0.7.0, are redact-v13. They replace redact-v10: a consumer pins the new identity
+0.8.0, are redact-v14. They replace redact-v13: a consumer pins the new identity
 and runs its own tests again before it upgrades. The [changelog](../CHANGELOG.md)
 says what the new rules mask and what they leave readable.
 

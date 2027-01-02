@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.8.0
+
+- Rule table redact-v14, a rule identity change: consumers re-pin and requalify.
+  `env-secret-assignment` no longer masks what stands beside the name of a
+  credential and is none. In a week of outputs of coding agents it was the only
+  rule of `fast-1` that fired on ordinary work, and most of what it masked was no
+  secret. It now leaves readable a *setting*
+  ([docs/RULES.md](docs/RULES.md#guards)):
+  - the name of a kind of credential or of the variable that holds one
+    (`access_key`, `REDIS_PASSWORD`), and a place in a vault (`GitHub bot:token`);
+  - a path in quotes, from a known folder or to a file with an extension;
+  - a value that SOPS encrypted (`ENC[AES256_GCM,data:…`), a YAML tag
+    (`!reference`), a command that prints the credential, and the code after a
+    string that ends with the name (`"?token=" + token`);
+  - a cell of a table of credentials (`API_KEY: refreshed=2027-01-02`);
+  - a test value that says so (`fake-token-1`).
+
+  Words that people type as a password (`my-secret-key`, `staging-password`),
+  a user and its password (`service_account:secret`) and a word that can be one
+  (`db_password: encrypted`) stay masked, and so does any value with a part that
+  mixes letters and digits as a token does.
+- The guards on a *call*, on a name that *describes* a credential and on a
+  systemd credential also take a Go literal (`&logical.Secret{`), `…_NAMESPACE`,
+  `LoadCredential=name:%h/…` and `ImportCredential=name`. They apply to every row
+  that has these guards.
+
 ## 0.7.0
 
 - Rule table redact-v13, a rule identity change: consumers re-pin and requalify.

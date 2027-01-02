@@ -77,8 +77,8 @@ class PreparedFixtureReuseTests(unittest.TestCase):
         (self.root / 'docs').mkdir()
         (self.root / 'fixtures').mkdir()
         (self.root / 'docs/UPSTREAM.json').write_text(json.dumps({
-            'rules': 'redact-v13', 'corpus_sha256': f.digest(self.raw), 'reference_sha256': f.digest(self.raw)}))
-        for name in ('redact-v13.corpus', 'redact-v13.reference', 'profile-uri'):
+            'rules': 'redact-v14', 'corpus_sha256': f.digest(self.raw), 'reference_sha256': f.digest(self.raw)}))
+        for name in ('redact-v14.corpus', 'redact-v14.reference', 'profile-uri'):
             (self.root / f'fixtures/{name}.b85').write_bytes(self.encoded)
             (self.root / f'fixtures/{name}.manifest.json').write_text(json.dumps(self.metadata))
         with mock.patch.object(prepare, 'ROOT', self.root):
@@ -97,13 +97,13 @@ class PreparedFixtureReuseTests(unittest.TestCase):
         from scripts import prepare
         (self.root / 'docs').mkdir()
         (self.root / 'fixtures').mkdir()
-        (self.root / 'docs/UPSTREAM.json').write_text(json.dumps({'rules': 'redact-v13', 'corpus_sha256': f.digest(self.raw), 'reference_sha256': f.digest(self.raw)}))
+        (self.root / 'docs/UPSTREAM.json').write_text(json.dumps({'rules': 'redact-v14', 'corpus_sha256': f.digest(self.raw), 'reference_sha256': f.digest(self.raw)}))
         for name in ('corpus', 'reference'):
-            (self.root / f'fixtures/redact-v13.{name}.b85').write_bytes(self.encoded)
-            (self.root / f'fixtures/redact-v13.{name}.manifest.json').write_text(json.dumps(self.metadata))
+            (self.root / f'fixtures/redact-v14.{name}.b85').write_bytes(self.encoded)
+            (self.root / f'fixtures/redact-v14.{name}.manifest.json').write_text(json.dumps(self.metadata))
         outside = self.root / 'other'
         outside.mkdir()
-        (outside / 'redact-v13-corpus.jsonl').write_bytes(self.raw)
+        (outside / 'redact-v14-corpus.jsonl').write_bytes(self.raw)
         (self.root / 'tmp').mkdir()
         (self.root / 'tmp/fixtures').symlink_to(outside, target_is_directory=True)
         with mock.patch.object(prepare, 'ROOT', self.root), self.assertRaisesRegex(ValueError, 'symlink'):

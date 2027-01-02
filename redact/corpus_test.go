@@ -42,9 +42,9 @@ import (
 )
 
 // corpusSHA256 pins the decoded corpus of docs/UPSTREAM.json.
-const corpusSHA256 = "03ead00a5973daa3ffcf74080a34f60be9968b2e5ebb0b7af490ca3542c6b6ea"
+const corpusSHA256 = "03763ed8166ea645d54382b94e93ef58c695102fe5a347c8601df02d81a665f8"
 
-const corpusPath = "../tmp/fixtures/redact-v13-corpus.jsonl"
+const corpusPath = "../tmp/fixtures/redact-v14-corpus.jsonl"
 
 type seed struct {
 	ID         string          `json:"id"`
@@ -134,8 +134,8 @@ func loadCorpus(t *testing.T) []seed {
 			perf++
 		}
 	}
-	if len(seeds) != 2002 || perf != 219 {
-		t.Fatalf("corpus has %d seeds (%d perf), want 2002 (219 perf)", len(seeds), perf)
+	if len(seeds) != 2127 || perf != 219 {
+		t.Fatalf("corpus has %d seeds (%d perf), want 2127 (219 perf)", len(seeds), perf)
 	}
 	return seeds
 }

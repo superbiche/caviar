@@ -67,6 +67,7 @@ func TestV8FalsePositives(t *testing.T) {
 		"export CREDENTIALS_DIRECTORY=/run/credentials/x1",
 		"MY_SECRET_FILE=/etc/secrets/key1",
 		"TOKEN_PATH=~/cfg/token1",
+		"CREDENTIALS_DIRECTORY=\"/run/credentials/unit\"", // in quotes since redact-v14 (setting)
 		"url " + urlOf("http", "USER", "PASS", "HOST:PORT/path"),
 		"url " + urlOf("postgres", "USER", "PASSWORD", "HOST/db"),
 		"url " + urlOf("ftp", "admin", "SECRET", "host/x"),
@@ -86,7 +87,6 @@ func TestV8FalsePositives(t *testing.T) {
 		"MY_API_TOKEN=/abc/def+ghi123==",
 		"MY_API_TOKEN_PATH=/" + synth(9, 54, cB64URL) + "+/==", // review round 1: a slash-led opaque value under a path-like name
 		"CREDENTIALS_DIRECTORY=/" + synth(10, 40, cAlnum),      // one segment over 32 characters
-		"CREDENTIALS_DIRECTORY=\"/run/credentials/unit\"",
 		"url " + urlOf("http", "USER", "realPass9", "HOST:PORT/path"),
 		"url " + urlOf("http", "admin", "password", "host/x"),
 	}

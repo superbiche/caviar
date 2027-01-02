@@ -1,16 +1,16 @@
-# Rules: redact-v13
+# Rules: redact-v14
 
 This document says what the engine redacts, and what it leaves readable. The
-engine reports `redact-v13` as its rules identity. A change to anything here is
+engine reports `redact-v14` as its rules identity. A change to anything here is
 a new rules identity.
 
 Three things state the rules, and the release gate checks that they agree:
 
 - this document;
 - the reference, a Python implementation of these rules
-  (`fixtures/redact-v13.reference.b85`);
-- the corpus, 2,002 cases with their expected result
-  (`fixtures/redact-v13.corpus.b85`). It retains every case of `redact-v8`.
+  (`fixtures/redact-v14.reference.b85`);
+- the corpus, 2,127 cases with their expected result
+  (`fixtures/redact-v14.corpus.b85`). It retains every case of `redact-v8`.
   The two short links with abbreviated signatures are masked because they
   do not meet the [short-lived link](#short-lived-links) requirements.
 
@@ -575,8 +575,10 @@ port mapping        ^(?:.+:)?[0-9-]+:[0-9-]+(?:/[a-z]+)?$
 <!-- /rules -->
 
 A pattern applies where it starts, `^` being the start of the value or of the
-place. *templated*, *code*, *path*, *file*, *email* and *regular expression* look
-anywhere in the value where they have no `^` or `$`.
+place, and `$` its very end: a line feed there is a character like any other.
+*templated*, *code*, *path*, *file*, *email* and the patterns of the
+[guards](#guards) look anywhere in the value, or in the name, where they have no `^`
+or `$`.
 
 ## Structured values
 
@@ -620,6 +622,7 @@ A guarded value is dropped as if it had not been found.
 | `json-secret-field` | A *reference*, a *handle*, an *error sentence*, a *document handle* |
 | `json-secret-object` | A *reference*, a *handle*, an *error sentence*; a *wordy* value without a digit under `message`, `msg`, `error`, `reason` or `detail`, in any case; the same under `code` or `rule` when a *message* stands beside it |
 | `env-secret-assignment`, `cli-flag-secret` | A *reference*; an *opened* reference or a *call*, when no quote, backtick or `\` stands right before the value; a *handle*, unless the name and the value are only separated by `:` |
+| `env-secret-assignment` | Also a *setting* |
 | `bare-bearer-token` | A *handle*, under the same condition |
 | `named-secret` | A *reference*, a *handle*; a *document handle* when the name is a key: a `"` and a `:` stand between it and the value, and nothing else but quotes, `\` and white space |
 
@@ -631,7 +634,8 @@ but not as its last one: the name in `"clé_token": …` is `clé_token`, not `_
 It has at most 96 bytes. For `bare-bearer-token` that
 run holds the word `Bearer` or `token` itself: it is `starting-token` in
 `--starting-token x`, and `Bearer` in `page_token: Bearer x`. For `named-secret`
-it is the name that the row read. In a structured value it is the key.
+it is the name that the row read, with the dashes at its start: `-_token` is not
+`_token` written exactly so. In a structured value it is the key.
 
 - *reference*: *template* matches a value that holds `<`, `{` or `$`; or *shell
   expansion*, *elsewhere*, *placeholder* or *regular expression* matches.
@@ -646,8 +650,34 @@ it is the name that the row read. In a structured value it is the key.
   - an *address* name, when the value is a *plain address*;
   - a *kubernetes object* name, when the value is a *plain label*;
   - a *systemd load* name, when the value is a *loaded path*;
+  - `ImportCredential`, written exactly so, when the value is an *imported name*;
   - `_token` written exactly so, the field of a form;
   - `credentials`, when the value is `same-origin`.
+- *setting*: what a configuration, a program, a test or a table of credentials
+  holds beside the name of a credential: where the credential is, what kind it is,
+  or that it is none. When the name and the value are only separated by `:`, the
+  name is a user and the value its password: no such value is a setting. Any
+  other value is one when it matches *sealed*, or when it has at most 200 bytes
+  and meets one of these:
+  - it matches *credential kind*: `access_key`, `stored-access-token`. People type
+    `my-secret-key` and `staging-password` as real ones, so they stay masked;
+  - it matches *credential variable*, and *credential word* matches in it:
+    `REDIS_PASSWORD`;
+  - it matches *vault field*, and not *plain names*: `GitHub bot:token`. Only
+    plain names between the `:`, as in `service_account:secret`, can be a user and
+    its password;
+  - it matches *absolute path* or *relative path*: no part of a path mixes letters
+    and digits as a token does;
+  - it matches *printing command*, and *typed argument* does not match in it. A
+    quote inside the command ends the value, as in `"$(cat "$FILE")"`;
+  - it matches *test value*;
+  - a quote, a backtick or `\` stands right before it and it matches *joined
+    code*, the code after a string that ends with the name: `"?token=" + token, `;
+  - none of these signs stands right before it, and it matches *yaml tag*;
+  - none of these signs stands right before it, a `:` touches the end of the name,
+    and it matches *state*: `API_KEY: refreshed=2027-01-02`, but neither
+    `API_KEY : refreshed=2027-01-02` nor `API_KEY=refreshed=2027-01-02`. A lone
+    word is no state: in `db_password: encrypted` it can be the password.
 - *document handle*: a UUID under the exact name `secret`, in any case, without
   an *owner* beside it: a key whose normalized name matches *owner* (`client_id`,
   `webhook`, `algorithm`). In a structured value, the keys of the same object and
@@ -705,11 +735,11 @@ elsewhere           ^(?:os\.environ/|env://|env[:.])[A-Z_][A-Z0-9_]*$
 placeholder         (?i)^(?:<[a-z_ -]*(?:token|key|secret|passw|credential|your|name|value)[a-z_ -]*>|\{[a-z_ -]*(?:token|key|secret|passw|credential|your|name|value)[a-z_ -]*\})[,;]?$
 regular expression  \[[^\]\s]*[A-Za-z0-9]-[A-Za-z0-9][^\]\s]*\][+*{]
 opened              ^(?:\$\{_*[A-Za-z]+[0-9]{0,2}[A-Za-z]*(?:_+(?:[A-Za-z]+[0-9]{0,2}[A-Za-z]*|[0-9]{1,3}))*_*:?\?[^{}()"'`\\]*|\$\([a-z][a-z_./-]*[0-9]{0,3}[a-z_./-]*|(?i:<[a-z_ -]*(?:token|key|secret|passw|credential|your|name|value)[a-z_ -]*))$
-call                ^(?:[A-Za-z_]+(?:\??\.[A-Za-z_]+[0-9]{0,3})+\([A-Za-z_$.()\[\]{},:]*|[A-Za-z_]{3,}\((?:[A-Za-z_$.()\[\]{},:]*[,({\[]|\)[,;)]*)?|[A-Za-z_.]{3,}\[\][;,]?)$
+call                ^(?:[A-Za-z_]+(?:\??\.[A-Za-z_]+[0-9]{0,3})+\([A-Za-z_$.()\[\]{},:]*|[&*]?[A-Za-z_]+(?:\.[A-Za-z_]+)+\{(?:[A-Za-z_]+:)?|[A-Za-z_]{3,}\((?:[A-Za-z_$.()\[\]{},:]*[,({\[]|\)[,;)]*)?|[A-Za-z_.]{3,}\[\][;,]?)$
 cursor              ^(?:(?:next|prev|previous|page|pagination|continuation|cursor|starting|start|sync|resume|resumption|delta|change|scroll|after|before)_)+token$
 csrf                ^(?:x_)?[cx]srf_?(?:middleware_?)?token$|^(?:authenticity|request_?verification)_?token$
 request             ^(?:client_request|idempotency)_token$
-describing          _(?:name|header)$
+describing          _(?:name|namespace|header)$
 variable            _env(?:_var)?$
 address             _(?:endpoint|url|uri)$
 kubernetes object   ^(?:existing|image_pull|pull|github_config|(?:[a-z]+_)*(?:tls|cert))_secrets?$
@@ -719,7 +749,22 @@ plain word          ^[A-Z]*[a-z]*(?:[A-Z][a-z]+){0,3}(?:[_-][A-Z]*[a-z]*(?:[A-Z]
 plain setting       ^[A-Z]+[0-9]{0,2}(?:_(?:[A-Z]+[0-9]{0,2}|[0-9]{1,3}))*[,;]?$
 plain label         ^[a-z]+(?:[.-][a-z]+)+[,;]?$
 plain address       ^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/(?:[A-Za-z._~-]{0,32}|v[0-9]))*[,;]?$
-loaded path         ^[A-Za-z0-9_.-]+:/[A-Za-z0-9_./%-]*$
+loaded path         ^[A-Za-z0-9_.-]+:(?:(?:%[A-Za-z])?/[A-Za-z0-9_./%-]*)?$
+imported name       ^[A-Za-z0-9_.*?-]+(?::[A-Za-z0-9_.-]+)?$
+sealed              ^ENC\[[A-Z0-9_]+,data:
+credential kind     ^(?:(?:[a-z]{1,16}[_ -]){0,6}(?:access|api|auth|bearer|csrf|deploy|id|refresh|session)[_ -](?:key|token)|(?:access|api|auth|bearer|client|deploy|encryption|id|private|public|refresh|secret|session|shared|signing|webhook)[_ -](?:id|key|secret|token))[`.,;)\]}]*$
+credential variable ^[A-Z]{1,16}[0-9]{0,2}(?:_(?:[A-Z]{1,16}[0-9]{0,2}|[0-9]{1,3}))+[`.,;)\]}]*$
+credential word     (?:^|_)(?:CREDENTIALS?|KEY|PASS|PASSWD|PASSWORD|SECRET|TOKEN)(?:[^A-Z0-9]|$)
+vault field         ^(?:(?:[A-Za-z]{1,16}[0-9]{0,2}(?:[ _./-][A-Za-z]{1,16}[0-9]{0,2}){0,7}|<[A-Za-z][A-Za-z _-]{0,31}>|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):){1,3}(?:key|notes|password|secret|token|username|(?:access|api|client|private|secret)_(?:id|key|secret|token))[`.,;)\]}]*$
+plain names         ^(?:[A-Za-z]{1,16}[0-9]{0,2}(?:[_.-][A-Za-z]{1,16}[0-9]{0,2}){0,7}:){1,3}[a-z_]+[`.,;)\]}]*$
+absolute path       ^(?:file://)?(?:~|%[A-Za-z]|/(?:app|credentials|data|dev|etc|home|mnt|opt|proc|root|run|secrets|srv|tmp|usr|var|vault))(?:/(?:[._-]*(?:[a-z]+[0-9]{0,2}|[0-9]{1,4})(?:[._-]+(?:[a-z]+[0-9]{0,2}|[0-9]{1,4}))*|[A-Z]+(?:_[A-Z]+)*(?:\.[a-z]+)*|<[a-z_-]+>|%[A-Za-z]|\$(?:[A-Za-z_]+|\{[A-Za-z_]+\})))+/?[`.,;)\]}]*$
+relative path       ^(?:\.{1,2}/)*(?:[._-]*(?:[a-z]+[0-9]{0,2}|[0-9]{1,4})(?:[._-]+(?:[a-z]+[0-9]{0,2}|[0-9]{1,4}))*|[A-Z]+(?:_[A-Z]+)*(?:\.[a-z]+)*|<[a-z_-]+>|%[A-Za-z]|\$(?:[A-Za-z_]+|\{[A-Za-z_]+\}))(?:/(?:[._-]*(?:[a-z]+[0-9]{0,2}|[0-9]{1,4})(?:[._-]+(?:[a-z]+[0-9]{0,2}|[0-9]{1,4}))*|[A-Z]+(?:_[A-Z]+)*(?:\.[a-z]+)*|<[a-z_-]+>|%[A-Za-z]|\$(?:[A-Za-z_]+|\{[A-Za-z_]+\})))*/(?:[._-]*(?:[a-z]+[0-9]{0,2}|[0-9]{1,4})(?:[._-]+(?:[a-z]+[0-9]{0,2}|[0-9]{1,4}))*|[A-Z]+(?:_[A-Z]+)*(?:\.[a-z]+)*|<[a-z_-]+>|%[A-Za-z]|\$(?:[A-Za-z_]+|\{[A-Za-z_]+\}))\.(?:age|conf|cred|crt|enc|env|ini|js|json|key|md|pem|py|sh|sops|toml|ts|txt|ya?ml)[`.,;)\]}]*$
+printing command    ^\$\([a-z][a-z_./-]*[0-9]{0,3}[a-z_./-]*(?:[ \t]+[A-Za-z_./=:${}-]+)*[ \t]*$
+typed argument      ^\$\((?:echo|printf)(?:[ \t]|$)|[ \t]-[A-Za-z]|[ \t]--[a-z-]*(?:key|pass|pw|secret|token)
+joined code         ^[ \t]*[+,](?:[ \t]+[A-Za-z_$][A-Za-z_.$]*(?:\(\))?|[A-Za-z_$][A-Za-z_.$]*(?:\(\))?[ \t]*[,;+)\]])[ \t]*[,;+)\]]*[ \t]*$
+yaml tag            ^!(?:env_var|reference|secret|vault)$
+state               ^(?:absent|allowed|available|configured|created|defined|delivered|denied|deployed|disabled|enabled|encrypted|enrolled|expired|forbidden|inherited|injected|installed|invalid|mapped|masked|missing|optional|pending|present|provided|redacted|refreshed|removed|required|revoked|rotated|sealed|unavailable|unchanged|unconfigured|undefined|unknown|unmapped|unset|updated|valid|validated)=(?:true|false|yes|no|none|never|null|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9:.]+(?:Z|[+-][0-9:]+)?)?)[`.,;)\]}]*$
+test value          ^(?i:(?:(?:[A-Za-z]+|[0-9]{1,10}|[A-Za-z][0-9][A-Za-z0-9]?|[A-Za-z]{2}[0-9]|[0-9][A-Za-z][A-Za-z0-9]?|[0-9]{2}[A-Za-z])[ _.-])*(?:dummy|fake|fixture|invented|mock|placeholder|stub|synthetic|throwaway)(?:[ _.-](?:[A-Za-z]+|[0-9]{1,10}|[A-Za-z][0-9][A-Za-z0-9]?|[A-Za-z]{2}[0-9]|[0-9][A-Za-z][A-Za-z0-9]?|[0-9]{2}[A-Za-z]))*)[`.,;)\]}]*$
 link start          https?:(?://|\\/\\/)
 link                https?:(?://|\\/\\/)(?:[^\t\n\v\f\r \x1c-\x1f\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}"'`<>\\]|\\/|\\u0026)*
 link separator      &(?:amp;|#0*38;|#x0*26;)?|\\u0026
@@ -760,3 +805,6 @@ goes on from where it stopped. `redact/linear_test.go` and
 - Another credential written as the `X-Amz-Security-Token` of a signed link of one
   hour or less, or 64 hexadecimal digits written as its signature.
 - In `fast-1`, everything that only the text around it gives away.
+- A credential that has the form of a *setting*: a password that someone typed as
+  the name of a kind of credential (`API_KEY=access_key`), as a path, or with the
+  word `fake` in it. `full-1` masks some of them: `named-secret` has no such guard.

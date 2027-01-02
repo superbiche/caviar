@@ -9,7 +9,7 @@ under ignored `tmp/`:
 python3 scripts/prepare.py
 ```
 
-This materializes the redact-v13 corpus (2,002 seeds), its Python reference (the
+This materializes the redact-v14 corpus (2,127 seeds), its Python reference (the
 oracle) and the supplementary profile URI witness, each from its own hash-pinned
 encoded fixture. An
 existing altered output, invalid hash, gzip header fields, extra member,
@@ -17,7 +17,7 @@ noncanonical encoding, excessive size, traversal or symlink refuses. Never
 commit plaintext or print fixture values.
 
 Native gates use the complete corpus, including every perf seed (median of 30
-calls after warmup). Installed qualification covers 4,462 comparisons in
+calls after warmup). Installed qualification covers 4,712 comparisons in
 plain/keyed text/structured modes and 478 full-route P4 rows. The deterministic
 differential campaign uses seed `0xCA6106`, 10,000 cases and 40,000 comparisons.
 In Python, each comparison and each P4 row runs through both clients, the worker
@@ -67,7 +67,7 @@ vulnerability reporting channel must be enabled before a public push or tag.
 
 ## Python compatibility qualification
 
-Build with the qualified CPython 3.14 backend. The 0.7.0 wheel supports
+Build with the qualified CPython 3.14 backend. The 0.8.0 wheel supports
 CPython 3.12, 3.13 and 3.14 on Linux/amd64. `make build` performs the offline
 build. `make test` prepares the pinned fixtures, verifies provenance, runs
 `go test` and `go vet`, and runs unittest discovery using `PYTHON` and the
@@ -83,7 +83,7 @@ runs `scripts/qualify_compat.py` against its installed wheel and these same
 expectations. No reference is imported into the target interpreter; oracle
 preparation and parsing stay outside full-route P4 timings.
 
-Each minor needs its own lifecycle, 4,462 parity, 478 P4 and 40,000 differential
+Each minor needs its own lifecycle, 4,712 parity, 478 P4 and 40,000 differential
 comparison receipts. Do not advertise a target that failed qualification. Publication needs independent
 review and its own approval; consumer adoption remains separately owned.
 
@@ -97,12 +97,12 @@ python3.14 scripts/canonical_results.py --kind differential --output tmp/oracle/
 The files use exclusive creation. Preserve their `.meta.json` files and exact
 hashes; a partial run must be removed deliberately before a new preparation.
 For each minor, select the installed wheel through `PYTHONPATH` and run both
-campaigns. For example, with the installed target `compat-070`:
+campaigns. For example, with the installed target `compat-080`:
 
 ```sh
-PYTHONPATH=tmp/delivery-work/installed/compat-070 python3.12 scripts/qualify_compat.py \
+PYTHONPATH=tmp/delivery-work/installed/compat-080 python3.12 scripts/qualify_compat.py \
   --oracle tmp/oracle/corpus.jsonl --output tmp/qualification-3.12.json
-PYTHONPATH=tmp/delivery-work/installed/compat-070 python3.12 scripts/qualify_compat.py \
+PYTHONPATH=tmp/delivery-work/installed/compat-080 python3.12 scripts/qualify_compat.py \
   --oracle tmp/oracle/differential.jsonl --output tmp/differential-3.12.json
 ```
 
@@ -113,7 +113,7 @@ matrix. Legacy direct-reference scripts refuse non-3.14 interpreters.
 
 ## Node/TypeScript preparation
 
-The local Node package is aligned at 0.7.0 (worker release 0.7.0) and supports Node >=24 on Linux/x64,
+The local Node package is aligned at 0.8.0 (worker release 0.8.0) and supports Node >=24 on Linux/x64,
 qualified on installed Node 26.13.1. The build uses Node's built-in TypeScript
 type erasure, requires no fetched build tool or runtime dependency, and copies
 worker/manifest bytes from the exact Python wheel. Type declarations are checked
@@ -130,7 +130,7 @@ through Safe.
 
 `make build-python` builds the wheel without requiring Node; `make build-node`
 builds the Node artifact from an existing exact wheel. Aggregate `make build`
-builds both wheel and deterministic `dist/superbiche-private-caviar-0.7.0.tgz`;
+builds both wheel and deterministic `dist/superbiche-private-caviar-0.8.0.tgz`;
 `make test` includes the existing Python/native gates and source Node lifecycle
 and declaration tests. Those source tests are preparation, not installed evidence.
 The package API and event-loop deadline limitation are in `node/README.md`.
@@ -161,7 +161,7 @@ node scripts/qualify_node.mjs "$PWD/tmp/delivery-work/installed/node/node_module
 ```
 
 The drivers stream expectations and never print payload values. Corpus runs
-4,462 comparisons and every one of 478 P4 rows, one warmup then median of 30
+4,712 comparisons and every one of 478 P4 rows, one warmup then median of 30
 full-route calls. Differential runs 10,000 deterministic cases / 40,000
 comparisons. Run `python3 scripts/finalize_node.py` to bind `docs/node-results.json` to the
 exact rebuilt tarball/member hashes, both campaign result hashes and installed
@@ -179,7 +179,7 @@ Go binaries or probes that spawn the worker. Normal host exit cleanup, stopped
 worker deadlines, parallel progress and /proc executable leak checks are part
 of the lifecycle suite. Public publication and consumer adoption remain separate.
 
-The npm package version 0.7.0 equals `workerRelease` 0.7.0:
+The npm package version 0.8.0 equals `workerRelease` 0.8.0:
 only the worker field binds the manifest/ready identity. Private qualification
 prereleases rc.1/rc.2 remain immutable. The coordinator publishes the frozen
 stable artifact; one exact Safe install with `--ignore-scripts` and full installed
@@ -213,14 +213,15 @@ the rules, which must agree:
 | --- | --- | --- |
 | Specification | `docs/RULES.md` | The decision to change a rule |
 | Engine | `redact/` | The specification |
-| Python reference, the oracle | `fixtures/redact-v13.reference.*` | The specification alone, by an author who does not read the engine |
-| Corpus | `fixtures/redact-v13.corpus.*` | The specification; expected outputs checked against both |
+| Python reference, the oracle | `fixtures/redact-v14.reference.*` | The specification alone, by an author who does not read the engine |
+| Corpus | `fixtures/redact-v14.corpus.*` | The specification; expected outputs checked against both |
 
 A difference between the engine and the reference is a question about the
 specification: answer it there first, then correct the side that was wrong.
 
-The additions since redact-v10 share authors between the engine and the
-reference. Their agreement alone cannot establish that the rules are correct.
+The additions from redact-v10 to redact-v13 share authors between the engine and
+the reference. For redact-v14, another model wrote the reference from the
+specification alone. Agreement alone cannot establish that the rules are correct.
 
 `TestTheRulesDocument` compares the tables of `RULES.md` to the engine;
 `CAVIAR_WRITE_RULES=1 go test ./redact -run TestTheRulesDocument` writes them.
@@ -228,7 +229,7 @@ reference. Their agreement alone cannot establish that the rules are correct.
 After a change, put the plaintext corpus and reference under `tmp/` and run:
 
 ```sh
-python3 scripts/pin.py --corpus tmp/redact-v13-corpus.jsonl --reference tmp/redact-v13-reference.py
+python3 scripts/pin.py --corpus tmp/redact-v14-corpus.jsonl --reference tmp/redact-v14-reference.py
 ```
 
 It encodes the fixtures and writes every pin: `docs/UPSTREAM.json`,

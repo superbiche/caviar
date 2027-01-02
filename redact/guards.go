@@ -73,9 +73,11 @@ var (
 	// `crypto.randomBytes(`, `z.string({`, `hashlib.sha256(password`. A function
 	// without a dot is code when its call is empty or open (`getToken()`,
 	// `hash(password,`): `horse(battery)` can be a password. A digit in an
-	// argument, a string or an operator is not covered.
+	// argument, a string or an operator is not covered. `&logical.Credential{`
+	// opens a literal of Go.
 	calls = regexp.MustCompile(`^(?:` +
 		callee + `(?:\??\.` + callee + `[0-9]{0,3})+\(` + codeArgs + `|` +
+		`[&*]?` + callee + `(?:\.` + callee + `)+\{(?:` + callee + `:)?|` +
 		`[A-Za-z_]{3,}\((?:` + codeArgs + `[,({\[]|\)[,;)]*)?|` +
 		`[A-Za-z_.]{3,}\[\][;,]?)$`)
 )
@@ -117,7 +119,7 @@ func bareReference(s string, a, b int) bool {
 	if a > 0 && strings.IndexByte("\"'`\\", s[a-1]) >= 0 {
 		return false
 	}
-	return (v[0] == '$' || v[0] == '<') && opened.MatchString(v) || strings.ContainsAny(v, "([") && calls.MatchString(v)
+	return (v[0] == '$' || v[0] == '<') && opened.MatchString(v) || strings.ContainsAny(v, "([{") && calls.MatchString(v)
 }
 
 // ------------------------------------------------------------------ names
@@ -137,7 +139,7 @@ var (
 	requestName = regexp.MustCompile(`^(?:client_request|idempotency)_token$`)
 	// A setting that describes a credential: the name of one, the header or the
 	// variable that carries it, the address that delivers it.
-	describingName = regexp.MustCompile(`_(?:name|header)$`)
+	describingName = regexp.MustCompile(`_(?:name|namespace|header)$`)
 	variableName   = regexp.MustCompile(`_env(?:_var)?$`)
 	addressName    = regexp.MustCompile(`_(?:endpoint|url|uri)$`)
 	// A Kubernetes object that holds a credential, and a systemd line that loads one.
@@ -148,7 +150,9 @@ var (
 	plainSetting = regexp.MustCompile(`^[A-Z]+[0-9]{0,2}(?:_(?:[A-Z]+[0-9]{0,2}|[0-9]{1,3}))*[,;]?$`)
 	plainLabel   = regexp.MustCompile(`^[a-z]+(?:[.-][a-z]+)+[,;]?$`)
 	plainAddress = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/(?:[A-Za-z._~-]{0,32}|v[0-9]))*[,;]?$`)
-	loadedPath   = regexp.MustCompile(`^[A-Za-z0-9_.-]+:/[A-Za-z0-9_./%-]*$`)
+	// `NAME:/run/x`, `NAME:%h/x`, `NAME:` before a path that the code adds.
+	loadedPath   = regexp.MustCompile(`^[A-Za-z0-9_.-]+:(?:(?:%[A-Za-z])?/[A-Za-z0-9_./%-]*)?$`)
+	importedName = regexp.MustCompile(`^[A-Za-z0-9_.*?-]+(?::[A-Za-z0-9_.-]+)?$`) // ImportCredential takes a name, never a value
 )
 
 // handle reports a value whose name says that it is no credential: a cursor, a
@@ -174,7 +178,7 @@ func handle(name, v string) bool {
 		}
 	case "credentials":
 		return n == "credentials" && v == "same-origin" // the mode of a fetch
-	case "name", "header":
+	case "name", "namespace", "header":
 		return describingName.MatchString(n) && plainWord.MatchString(v)
 	case "env", "var":
 		return variableName.MatchString(n) && plainSetting.MatchString(v)
@@ -183,7 +187,7 @@ func handle(name, v string) bool {
 	case "secret", "secrets":
 		return objectName.MatchString(n) && plainLabel.MatchString(v)
 	case "credential", "encrypted":
-		return loadName.MatchString(n) && loadedPath.MatchString(v)
+		return loadName.MatchString(n) && loadedPath.MatchString(v) || name == "ImportCredential" && importedName.MatchString(v)
 	}
 	return false
 }
@@ -303,6 +307,87 @@ func messageNear(s string, a, b int) bool {
 	return keyIn(before, isMessage) || keyIn(after, isMessage)
 }
 
+// ------------------------------------------------------------------ settings
+
+const (
+	maxSetting = 200             // bytes: nobody writes a longer name or path
+	closing    = "[`.,;)\\]}]*$" // the punctuation of the text around a value
+	// stateWord says how a credential is, in a table of them.
+	stateWord = `(?:absent|allowed|available|configured|created|defined|delivered|denied|deployed|disabled|enabled|encrypted|enrolled|expired|forbidden|inherited|injected|installed|invalid|mapped|masked|missing|optional|pending|present|provided|redacted|refreshed|removed|required|revoked|rotated|sealed|unavailable|unchanged|unconfigured|undefined|unknown|unmapped|unset|updated|valid|validated)`
+	// pathPart is a folder or a file as people name them: words with a short
+	// number at most, a variable, no run of letters and digits.
+	pathWord = `(?:[a-z]+[0-9]{0,2}|[0-9]{1,4})`
+	pathPart = `(?:[._-]*` + pathWord + `(?:[._-]+` + pathWord + `)*|[A-Z]+(?:_[A-Z]+)*(?:\.[a-z]+)*|<[a-z_-]+>|%[A-Za-z]|\$(?:[A-Za-z_]+|\{[A-Za-z_]+\}))`
+	itemWord = `[A-Za-z]{1,16}[0-9]{0,2}`
+	item     = `(?:` + itemWord + `(?:[ _./-]` + itemWord + `){0,7}|<[A-Za-z][A-Za-z _-]{0,31}>|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})`
+	// testPart is a word, a number, or a mix of two or three characters: a longer
+	// mix can be a secret behind the word.
+	testPart = `(?:[A-Za-z]+|[0-9]{1,10}|[A-Za-z][0-9][A-Za-z0-9]?|[A-Za-z]{2}[0-9]|[0-9][A-Za-z][A-Za-z0-9]?|[0-9]{2}[A-Za-z])`
+)
+
+var (
+	// credentialKinds is the name of a kind of credential that a machine makes:
+	// `access_key`, `stored-access-token`. People type `my-secret-key` and
+	// `staging-password` as real ones.
+	credentialKinds = regexp.MustCompile(`^(?:(?:[a-z]{1,16}[_ -]){0,6}(?:access|api|auth|bearer|csrf|deploy|id|refresh|session)[_ -](?:key|token)|(?:access|api|auth|bearer|client|deploy|encryption|id|private|public|refresh|secret|session|shared|signing|webhook)[_ -](?:id|key|secret|token))` + closing)
+	// credentialVariable is the variable that holds one: `REDIS_PASSWORD`,
+	// `CREDENTIAL_MARKER`. credentialWord tells it from another setting.
+	credentialVariable = regexp.MustCompile(`^[A-Z]{1,16}[0-9]{0,2}(?:_(?:[A-Z]{1,16}[0-9]{0,2}|[0-9]{1,3}))+` + closing)
+	credentialWord     = regexp.MustCompile(`(?:^|_)(?:CREDENTIALS?|KEY|PASS|PASSWD|PASSWORD|SECRET|TOKEN)(?:[^A-Z0-9]|$)`)
+	// vaultField is a place in a vault, its last part the name of the field:
+	// `GitHub bot:token`, `<item id>:password`. Plain names between the `:` are
+	// no place: `service_account:secret` is a user and its password.
+	vaultField = regexp.MustCompile(`^(?:` + item + `:){1,3}(?:key|notes|password|secret|token|username|(?:access|api|client|private|secret)_(?:id|key|secret|token))` + closing)
+	plainNames = regexp.MustCompile(`^(?:` + itemWord + `(?:[_.-]` + itemWord + `){0,7}:){1,3}[a-z_]+` + closing)
+	// A path from a folder that a Linux host has, or to a file with an extension.
+	absolutePath = regexp.MustCompile(`^(?:file://)?(?:~|%[A-Za-z]|/(?:app|credentials|data|dev|etc|home|mnt|opt|proc|root|run|secrets|srv|tmp|usr|var|vault))(?:/` + pathPart + `)+/?` + closing)
+	relativePath = regexp.MustCompile(`^(?:\.{1,2}/)*` + pathPart + `(?:/` + pathPart + `)*/` + pathPart + `\.(?:age|conf|cred|crt|enc|env|ini|js|json|key|md|pem|py|sh|sops|toml|ts|txt|ya?ml)` + closing)
+	sealedValue  = regexp.MustCompile(`^ENC\[[A-Z0-9_]+,data:`) // SOPS: encrypted in its file
+	// commandValue is a command that prints the value. typedValueIn is one whose
+	// arguments can hold it.
+	commandValue = regexp.MustCompile(`^\$\([a-z][a-z_./-]*[0-9]{0,3}[a-z_./-]*(?:[ \t]+[A-Za-z_./=:${}-]+)*[ \t]*$`)
+	typedValueIn = regexp.MustCompile(`^\$\((?:echo|printf)(?:[ \t]|$)|[ \t]-[A-Za-z]|[ \t]--[a-z-]*(?:key|pass|pw|secret|token)`)
+	// joinedValue is the code after the string that ends with the name:
+	// `"…?token=" + token, `. `+horse` in quotes can be a password.
+	joinedValue = regexp.MustCompile(`^[ \t]*[+,](?:[ \t]+[A-Za-z_$][A-Za-z_.$]*(?:\(\))?|[A-Za-z_$][A-Za-z_.$]*(?:\(\))?[ \t]*[,;+)\]])[ \t]*[,;+)\]]*[ \t]*$`)
+	tagValue    = regexp.MustCompile(`^!(?:env_var|reference|secret|vault)$`) // a YAML tag: the value is elsewhere
+	// stateValue is a cell of a table of credentials:
+	// `API_KEY: refreshed=2027-01-02`. A lone word is none: `encrypted` and
+	// `would-orchid` can be the credential.
+	stateValue = regexp.MustCompile(`^` + stateWord + `=(?:true|false|yes|no|none|never|null|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9:.]+(?:Z|[+-][0-9:]+)?)?)` + closing)
+	testValue  = regexp.MustCompile(`^(?i:(?:` + testPart + `[ _.-])*(?:dummy|fake|fixture|invented|mock|placeholder|stub|synthetic|throwaway)(?:[ _.-]` + testPart + `)*)` + closing)
+)
+
+// setting reports the value s[a:b] of an assignment that stands beside the name
+// of a credential and is none: what a configuration, a program, a test or a
+// table of credentials holds there. In `name:value` the name is a user and the
+// value its password.
+func setting(s string, a, b int) bool {
+	v := s[a:b]
+	_, sep := nameBefore(s, a)
+	if sep == ":" {
+		return false
+	}
+	if sealedValue.MatchString(v) {
+		return true
+	}
+	if len(v) > maxSetting {
+		return false
+	}
+	if a > 0 && strings.IndexByte("\"'`\\", s[a-1]) >= 0 {
+		if joinedValue.MatchString(v) {
+			return true
+		}
+	} else if tagValue.MatchString(v) || strings.HasPrefix(sep, ":") && stateValue.MatchString(v) {
+		return true
+	}
+	return commandValue.MatchString(v) && !typedValueIn.MatchString(v) ||
+		absolutePath.MatchString(v) || relativePath.MatchString(v) ||
+		vaultField.MatchString(v) && !plainNames.MatchString(v) ||
+		credentialVariable.MatchString(v) && credentialWord.MatchString(v) ||
+		credentialKinds.MatchString(v) || testValue.MatchString(v)
+}
+
 // ------------------------------------------------------------------ spans
 
 // handleAt is handle for the value s[a:b] and the name before it. In
@@ -333,7 +418,9 @@ func guarded(s string, sp span) bool {
 	case "json-secret-field":
 		name, _ := nameBefore(s, sp.a)
 		return reference(v) || handle(name, v) || complaint(v) || documentHandle(name, v) && !ownerNear(s, sp.a, sp.b)
-	case "env-secret-assignment", "cli-flag-secret":
+	case "env-secret-assignment":
+		return bareReference(s, sp.a, sp.b) || handleAt(s, sp.a, sp.b) || setting(s, sp.a, sp.b)
+	case "cli-flag-secret":
 		return bareReference(s, sp.a, sp.b) || handleAt(s, sp.a, sp.b)
 	case "named-secret": // namedValue asked the rest; beside an owner, json-secret-field was here first
 		name, sep := nameBefore(s, sp.a)
